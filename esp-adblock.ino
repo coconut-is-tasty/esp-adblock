@@ -1,17 +1,15 @@
 /*
- * esp-adblock - M3 sketch for Seeed XIAO ESP32-C5.
+ * esp-adblock - M4 sketch for Seeed XIAO ESP32-C5.
  *
- * Wi-Fi STA (static IP) + UDP:53 sinkhole (forward/relay, ID rewrite, PSRAM LRU
- * cache) + TCP:53 relay + LAN admin server (:8080 /stats, /upload).
- * Single-core: one non-blocking select() loop in loop().
+ * Wi-Fi STA (runtime-provisioned via soft-AP -> NVS) + UDP:53 sinkhole
+ * (forward/relay, ID rewrite, PSRAM LRU cache) + TCP:53 relay + LAN admin server
+ * (:8080 /stats, /upload, /reset-wifi). Single-core: one select() loop in loop().
  *
- * M3 hardening:
- *   - task watchdog (TWDT) subscribed to the loop task
- *   - Wi-Fi-loss detection with reconnect + restart fallback
- *   - daily reboot fallback
+ * M3 hardening: task watchdog, Wi-Fi-loss reconnect/restart, daily reboot.
+ * M4: no baked Wi-Fi credentials - first boot opens "esp-adblock-setup" AP.
  *
  * Repo: https://github.com/coconut-is-tasty/esp-adblock
- * Static IP / Wi-Fi / upload token come from secrets.h (copy the example).
+ * secrets.h holds only the upload TOKEN (Wi-Fi is provisioned at runtime).
  */
 #include <Arduino.h>
 #include <WiFi.h>
@@ -29,7 +27,9 @@
 #include "src/dns_server.h"
 #include "src/embedded_list.h"
 #include "src/hash.h"
+#include "src/provision.h"
 #include "src/tcp_relay.h"
+#include "src/wifi_creds.h"
 
 /* ---- Hardening configuration ---- */
 #define WDT_TIMEOUT_S 30
@@ -37,16 +37,27 @@
 #define WIFI_LOST_RESTART_MS (5UL * 60000UL) /* 5 min offline -> restart */
 #define DAILY_REBOOT_MS (24UL * 60UL * 60UL * 1000UL)
 
+/* Hardware re-provision: hold BOOT (GPIO0) low at reset, or press+hold >5s. */
+#define BOOT_BTN_PIN 0
+#define BOOT_HOLD_MS 5000UL
+
 static unsigned long g_wifi_lost_since = 0;
 static unsigned long g_boot_ms = 0;
 
-static void apply_static_ip() {
-  IPAddress ip, gw, mask, dns1;
-  ip.fromString(ESPHOLE_STATIC_IP);
-  gw.fromString(ESPHOLE_GATEWAY);
-  mask.fromString(ESPHOLE_NETMASK);
-  dns1.fromString("1.1.1.1");
-  WiFi.config(ip, gw, mask, dns1);
+/* BOOT button held low at reset -> force provisioning. */
+static bool boot_button_held_at_startup() {
+  pinMode(BOOT_BTN_PIN, INPUT_PULLUP);
+  delay(5);
+  return digitalRead(BOOT_BTN_PIN) == LOW;
+}
+
+static void apply_creds_ip(const wifi_creds *c) {
+  if (c->use_static) {
+    IPAddress ip(c->ip[0], c->ip[1], c->ip[2], c->ip[3]);
+    IPAddress gw(c->gw[0], c->gw[1], c->gw[2], c->gw[3]);
+    IPAddress mask(c->mask[0], c->mask[1], c->mask[2], c->mask[3]);
+    WiFi.config(ip, gw, mask, IPAddress(1, 1, 1, 1));
+  }
 }
 
 static void report_psram(const char *where) {
@@ -73,12 +84,50 @@ static void report_partitions() {
   }
 }
 
-static void wifi_connect_blocking() {
+/* Load creds from NVS, else optional compiled DEFAULT_* fallback. Returns true
+ * if some credentials were available to try. Fills *c. */
+static bool resolve_creds(wifi_creds *c) {
+  if (wifi_creds_load(c)) {
+    Serial.printf("[wifi] NVS creds: ssid='%s' (%s)\n", c->ssid,
+                  c->use_static ? "static" : "DHCP");
+    return true;
+  }
+#ifdef ESPHOLE_DEFAULT_SSID
+  memset(c, 0, sizeof(*c));
+  strncpy(c->ssid, ESPHOLE_DEFAULT_SSID, WIFI_CREDS_MAX_SSID);
+#ifdef ESPHOLE_DEFAULT_PASS
+  strncpy(c->pass, ESPHOLE_DEFAULT_PASS, WIFI_CREDS_MAX_PASS);
+#endif
+#ifdef ESPHOLE_DEFAULT_STATIC
+  c->use_static = (ESPHOLE_DEFAULT_STATIC != 0);
+#endif
+  IPAddress ip, gw, mask;
+#ifdef ESPHOLE_DEFAULT_IP
+  ip.fromString(ESPHOLE_DEFAULT_IP);
+  memcpy(c->ip, (uint8_t *)&ip, 4);
+#endif
+#ifdef ESPHOLE_DEFAULT_GW
+  gw.fromString(ESPHOLE_DEFAULT_GW);
+  memcpy(c->gw, (uint8_t *)&gw, 4);
+#endif
+#ifdef ESPHOLE_DEFAULT_MASK
+  mask.fromString(ESPHOLE_DEFAULT_MASK);
+  memcpy(c->mask, (uint8_t *)&mask, 4);
+#endif
+  Serial.println("[wifi] no NVS creds; using compiled DEFAULT_* fallback");
+  return true;
+#else
+  return false;
+#endif
+}
+
+/* Connect STA using *c. Returns true once WL_CONNECTED within timeout. */
+static bool wifi_connect(const wifi_creds *c) {
   WiFi.mode(WIFI_STA);
-  apply_static_ip();
   WiFi.setAutoReconnect(true);
-  WiFi.begin(ESPHOLE_WIFI_SSID, ESPHOLE_WIFI_PASS);
-  Serial.printf("[wifi] connecting to %s ...\n", ESPHOLE_WIFI_SSID);
+  apply_creds_ip(c);
+  WiFi.begin(c->ssid, c->pass);
+  Serial.printf("[wifi] connecting to %s ...\n", c->ssid);
   unsigned long start = millis();
   while (WiFi.status() != WL_CONNECTED && millis() - start < 30000) {
     delay(200);
@@ -88,13 +137,12 @@ static void wifi_connect_blocking() {
   if (WiFi.status() == WL_CONNECTED) {
     esp_wifi_set_ps(WIFI_PS_NONE); /* disable power-save for low latency */
     g_wifi_lost_since = 0;
-    Serial.printf("[wifi] connected. IP=%s RSSI=%d ch=%d\n",
-                  WiFi.localIP().toString().c_str(), WiFi.RSSI(),
-                  WiFi.channel());
-  } else {
-    Serial.println("[wifi] FAILED to connect (will keep retrying)");
-    g_wifi_lost_since = millis();
+    Serial.printf("[Wi-Fi] Connected! IP: %s  RSSI=%d ch=%d\n",
+                  WiFi.localIP().toString().c_str(), WiFi.RSSI(), WiFi.channel());
+    return true;
   }
+  Serial.println("[wifi] FAILED to connect");
+  return false;
 }
 
 /* Non-blocking Wi-Fi supervision; restarts if offline too long. */
@@ -125,7 +173,7 @@ void setup() {
   delay(600);
   g_boot_ms = millis();
   Serial.println();
-  Serial.println("=== esp-adblock M3 (XIAO ESP32-C5) ===");
+  Serial.println("=== esp-adblock M4 (XIAO ESP32-C5) ===");
   Serial.printf("[sys] cores=%d freq=%u MHz\n", ESP.getChipCores(),
                 (unsigned)ESP.getCpuFreqMHz());
 
@@ -142,7 +190,27 @@ void setup() {
   Serial.printf("[blocklist] active count=%u\n",
                 (unsigned)blocklist_store_count());
 
-  wifi_connect_blocking();
+  /* ---- M4: runtime Wi-Fi provisioning ---- */
+  bool force_prov = boot_button_held_at_startup();
+  if (force_prov) Serial.println("[wifi] BOOT held at reset -> provisioning");
+
+  wifi_creds c;
+  bool have = false;
+  if (!force_prov) {
+    have = resolve_creds(&c);
+    if (!have) {
+      Serial.println("[wifi] no credentials -> provisioning mode");
+    } else if (!wifi_connect(&c)) {
+      Serial.println("[wifi] connect failed -> provisioning mode");
+      have = false;
+    }
+  }
+
+  if (!have) {
+    /* Soft-AP setup portal; returns only by rebooting after creds are saved. */
+    provision_run();
+    /* not reached */
+  }
 
   if (dns_server_init() != 0)
     Serial.println("[dns] init FAILED");
@@ -162,10 +230,31 @@ void setup() {
   Serial.printf("[ready] esp-adblock serving UDP:53 + TCP:53, admin :8080\n");
 }
 
+/* Non-blocking >5s BOOT-hold detector: forces provisioning at runtime. */
+static void boot_button_supervise() {
+  static unsigned long pressed_since = 0;
+  bool down = (digitalRead(BOOT_BTN_PIN) == LOW);
+  if (!down) {
+    pressed_since = 0;
+    return;
+  }
+  if (pressed_since == 0) {
+    pressed_since = millis();
+    return;
+  }
+  if (millis() - pressed_since >= BOOT_HOLD_MS) {
+    Serial.println("[wifi] BOOT held >5s -> clearing creds + provisioning");
+    wifi_creds_clear();
+    delay(50);
+    ESP.restart();
+  }
+}
+
 void loop() {
   dns_server_poll();
   esp_task_wdt_reset(); /* feed the watchdog each iteration */
   wifi_supervise();
+  boot_button_supervise();
 
   /* Daily reboot fallback. */
   if ((unsigned long)(millis() - g_boot_ms) >= DAILY_REBOOT_MS) {

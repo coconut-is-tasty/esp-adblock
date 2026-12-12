@@ -12,6 +12,7 @@
 #include "dns_server.h"
 #include "flash_upload.h"
 #include "secrets.h"
+#include "wifi_creds.h"
 
 #include <fcntl.h>
 #include <string.h>
@@ -35,6 +36,7 @@ static size_t s_out_len = 0, s_out_off = 0;
 static uint32_t s_start = 0;
 static bool s_do_upload = false;
 static bool s_auth_ok = false;
+static bool s_reset_pending = false;
 
 static void set_nonblock(int fd) {
   int fl = fcntl(fd, F_GETFL, 0);
@@ -167,6 +169,15 @@ static void parse_request_line(void) {
 
   bool is_upload = (strncmp(s_req, "POST /upload", 12) == 0);
   bool is_stats = (strncmp(s_req, "GET /stats", 10) == 0);
+  bool is_reset = (strncmp(s_req, "GET /reset-wifi", 15) == 0);
+
+  if (is_reset) {
+    Serial.println("[http] /reset-wifi -> clearing creds, rebooting to provisioning");
+    reply_str(200, "OK", "text/plain",
+              "Wi-Fi credentials cleared. Rebooting into setup mode...\n");
+    s_reset_pending = true;
+    return;
+  }
 
   if (!is_upload && !is_stats) {
     reply_str(404, "Not Found", "text/plain", "not found\n");
@@ -308,4 +319,14 @@ void admin_http_poll(fd_set *rfds, fd_set *wfds) {
     do_read();
   if (s_fd >= 0 && s_state == HS_REPLY && FD_ISSET(s_fd, wfds))
     do_write();
+
+  /* After the /reset-wifi reply has flushed (connection closed), clear creds
+   * and reboot into provisioning. Done here (not inside the handler) so the
+   * HTTP response actually reaches the browser first. */
+  if (s_reset_pending && s_fd < 0) {
+    s_reset_pending = false;
+    wifi_creds_clear();
+    delay(200);
+    ESP.restart();
+  }
 }

@@ -109,11 +109,11 @@ CLI="/Applications/Arduino IDE.app/Contents/Resources/app/lib/backend/resources/
 
 ## 📖 Step-by-Step Guide
 
-### 1️⃣ Configure & flash the firmware
+### 1️⃣ Flash the firmware
 
 ```sh
 cd esp-adblock
-cp secrets.example.h secrets.h          # edit Wi-Fi SSID/pass, static IP, upload token
+cp secrets.example.h secrets.h          # only the upload TOKEN is needed (Wi-Fi is set up at runtime)
 
 CLI="/Applications/Arduino IDE.app/Contents/Resources/app/lib/backend/resources/arduino-cli"
 FQBN="esp32:esp32:XIAO_ESP32C5:FlashSize=8M,PartitionScheme=custom8,PSRAM=enabled"
@@ -126,7 +126,32 @@ FQBN="esp32:esp32:XIAO_ESP32C5:FlashSize=8M,PartitionScheme=custom8,PSRAM=enable
 > `boards.local.txt` next to `boards.txt`, then **restart the Arduino IDE** so the
 > "Custom 8MB" menu entry appears.
 
-### 2️⃣ Build & flash the blocklist
+### 2️⃣ First-time setup (Wi-Fi provisioning — no rebuild)
+
+The firmware ships with **no baked Wi-Fi credentials**, so the same binary works
+on any network. On first boot (or after a reset) it opens a setup hotspot:
+
+1. **Power the board** over USB. The serial log prints
+   `[prov] AP SSID: esp-adblock-setup (OPEN)  http://192.168.4.1`.
+2. On your **phone/laptop**, join the open Wi-Fi network **`esp-adblock-setup`**
+   (it is open — safe because it's a local, internet-less AP with no LAN path).
+3. Open **http://192.168.4.1** in a browser.
+4. Enter your **Wi-Fi name + password** (and optionally tick *Use static IP* and
+   fill IP / gateway / mask). Submit.
+5. The device joins your Wi-Fi, shows **"Connected — IP: x.x.x.x"**, saves the
+   settings to NVS, shuts the setup AP down, and reboots into normal service.
+
+> Plain HTTP on the setup AP is intentional and safe: it's your own browser
+> talking to the board inches away over a local hotspot. It is **not** the LAN
+> upload endpoint.
+
+**Re-provision later** (change Wi-Fi without reflashing):
+- **Software:** `curl http://<device-ip>:8080/reset-wifi` — clears creds and
+  reboots straight into setup mode.
+- **Hardware:** hold the **BOOT** button during reset, **or** press+hold it for
+  **>5 s** while running — same effect.
+
+### 3️⃣ Build & flash the blocklist
 
 ```sh
 # fetch + build (one list: StevenBlack unified, cached to data/ and reused)
@@ -145,7 +170,7 @@ On boot the firmware validates the magic and clamps
 `count <= (part->size-16)/8`; on failure it falls back to the embedded seed list.
 **Swap = re-flash @ 0x210000, no firmware rebuild.**
 
-### 3️⃣ Point your network at it
+### 4️⃣ Point your network at it
 
 Set the ESP-Adblock as the DNS server (see [Configuration](#️-configuration)):
 
@@ -177,6 +202,7 @@ curl http://<ip>:8080/stats
 curl -X POST --data-binary @blocklist.bin \
      -H 'X-Blocklist-Token: change-me-please' \
      http://<ip>:8080/upload
+curl http://<ip>:8080/reset-wifi      # clear Wi-Fi creds + reboot to setup AP
 ```
 
 `GET /stats` returns JSON: `queries, blocked, forwarded, forwarded_ok, cached,
@@ -208,13 +234,25 @@ suffix walk (bare-TLD safety), header validation, TTL scan, and upload validatio
 
 ## ⚙️ Configuration
 
-All secrets live in `secrets.h` (git-ignored — copy it from `secrets.example.h`):
+### Wi-Fi (runtime — no rebuild)
+Wi-Fi credentials are **provisioned at runtime** and stored in NVS (namespace
+`wifi`: `ssid`, `pass`, `use_static`, `ip`, `gw`, `mask`). You do **not** edit
+`secrets.h` for Wi-Fi. See [First-time setup](#2️⃣-first-time-setup-wi-fi-provisioning--no-rebuild).
+
+> 🔐 **The setup AP (`esp-adblock-setup`) is open on purpose.** It has no internet
+> path and no route to your LAN — only the browser a few inches away — so a
+> password would add friction without adding security. Once joined, the device is
+> a normal STA on your network.
+
+### `secrets.h` (git-ignored — copy from `secrets.example.h`)
 
 | Define | Purpose |
 |---|---|
-| `ESPHOLE_WIFI_SSID` / `ESPHOLE_WIFI_PASS` | Your 2.4 GHz network |
-| `ESPHOLE_STATIC_IP` / `ESPHOLE_GATEWAY` / `ESPHOLE_NETMASK` | Static IP **outside** the DHCP pool |
 | `ESPHOLE_UPLOAD_TOKEN` | Shared secret required in `X-Blocklist-Token` for `POST /upload` |
+| `ESPHOLE_DEFAULT_SSID` / `_PASS` / `_STATIC` / `_IP` / `_GW` / `_MASK` | **Optional** last-resort fallback, used only when NVS is empty. Leave undefined for pure runtime provisioning. |
+
+The firmware **boots and runs with no credentials compiled in** — it enters setup
+mode instead.
 
 Upstream resolver is `1.1.1.1:53` (override with `-DESPHOLE_UPSTREAM_IP="x.x.x.x"`).
 
@@ -232,8 +270,8 @@ Upstream resolver is `1.1.1.1:53` (override with `-DESPHOLE_UPSTREAM_IP="x.x.x.x
 
 ```
 esp-adblock/
-  esp-adblock.ino            Wi-Fi STA + boot reporting (C++)
-  secrets.example.h       Wi-Fi / static IP / upload token (copy to secrets.h)
+  esp-adblock.ino            Wi-Fi STA/provisioning + boot reporting (C++)
+  secrets.example.h       upload token + optional DEFAULT_* fallbacks (copy to secrets.h)
   partitions/custom8.csv  partition table
   partitions/boards.local.txt
   src/
@@ -245,7 +283,9 @@ esp-adblock/
     blocklist_store.[ch]/.cpp  device glue (mmap + mutex + safe upload swap)
     dns_server.[ch]/.cpp       device glue (lwIP select loop, pending table, PSRAM LRU)
     tcp_relay.[ch]/.cpp   device glue: TCP:53 relay (bounded, non-blocking)
-    admin_http.[ch]/.cpp  device glue: :8080 /stats + token-auth /upload
+    admin_http.[ch]/.cpp  device glue: :8080 /stats + /upload + /reset-wifi
+    wifi_creds.[ch]/.cpp  device glue: NVS Wi-Fi credential store
+    provision.[ch]/.cpp   device glue: soft-AP + :80 setup page
   tools/
     gen_embedded.py       seed → embedded_list.c        (stdlib)
     make_blocklist.py     hosts → blocklist.bin (ESPH)  (stdlib)
