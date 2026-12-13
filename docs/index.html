@@ -6,22 +6,24 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>ESP-Adblock — Network-wide ad blocking on a $7 board</title>
   <meta name="description"
-    content="Flash a Seeed XIAO ESP32-C5 into a DNS sinkhole that blocks ads network-wide. No toolchain — flash from your browser.">
+    content="Flash, configure and monitor a Seeed XIAO ESP32-C5 DNS sinkhole — all in your browser. No phone, no terminal.">
   <link rel="icon"
     href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230d1117'/%3E%3Cpath d='M32 10l16 6v12c0 11-7 19-16 22-9-3-16-11-16-22V16z' fill='none' stroke='%2300e676' stroke-width='3'/%3E%3Ctext x='32' y='40' font-family='monospace' font-size='18' fill='%2300e676' text-anchor='middle'%3EEA%3C/text%3E%3C/svg%3E">
   <style>
     :root {
-      --bg: #0b0f14;
-      --bg2: #0f1620;
-      --panel: #121a24;
-      --border: #1e2a37;
+      --bg: #0a0e13;
+      --panel: #111a24;
+      --panel2: #0d151d;
+      --border: #1d2937;
       --fg: #e6edf3;
-      --muted: #9aa7b4;
+      --muted: #93a1b0;
       --accent: #00e676;
-      --accent2: #00b0ff;
+      --accent2: #38bdf8;
       --warn: #ffb300;
-      --code: #0a0e13;
-      --maxw: 960px;
+      --danger: #ff5c7a;
+      --code: #080c11;
+      --maxw: 1120px;
+      --rad: 12px;
     }
 
     * {
@@ -29,16 +31,17 @@
     }
 
     html {
-      scroll-behavior: smooth
+      scroll-behavior: smooth;
+      scroll-padding-top: 72px
     }
 
     body {
       margin: 0;
       background-color: var(--bg);
-      background-image: radial-gradient(1200px 600px at 50% -10%, #0f1b24 0%, var(--bg) 55%);
+      background-image: radial-gradient(1100px 520px at 50% -8%, #0e1a24 0%, var(--bg) 60%);
       background-repeat: no-repeat;
       color: var(--fg);
-      font: 16px/1.6 system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      font: 16px/1.65 system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
       -webkit-font-smoothing: antialiased;
     }
 
@@ -51,66 +54,228 @@
       text-decoration: underline
     }
 
+    :focus-visible {
+      outline: 2px solid var(--accent2);
+      outline-offset: 2px;
+      border-radius: 4px
+    }
+
     .wrap {
       max-width: var(--maxw);
       margin: 0 auto;
       padding: 0 20px
     }
 
+    /* ---- Sticky nav ---- */
+    .topnav {
+      position: sticky;
+      top: 0;
+      z-index: 50;
+      background: rgba(10, 14, 19, .82);
+      backdrop-filter: blur(10px);
+      border-bottom: 1px solid var(--border);
+    }
+
+    .topnav .bar {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      height: 56px;
+    }
+
+    .brand {
+      font-weight: 800;
+      letter-spacing: -.02em;
+      font-size: 1.05rem;
+      white-space: nowrap
+    }
+
+    .brand .em {
+      color: var(--accent)
+    }
+
+    .navlinks {
+      display: flex;
+      gap: 4px;
+      overflow-x: auto;
+      scrollbar-width: none
+    }
+
+    .navlinks::-webkit-scrollbar {
+      display: none
+    }
+
+    .navlinks a {
+      color: var(--muted);
+      padding: .4em .7em;
+      border-radius: 8px;
+      font-size: .9rem;
+      white-space: nowrap;
+    }
+
+    .navlinks a:hover,
+    .navlinks a.active {
+      color: var(--fg);
+      background: var(--panel);
+      text-decoration: none
+    }
+
+    /* ---- Layout with side TOC on desktop ---- */
+    .layout {
+      display: grid;
+      grid-template-columns: 220px minmax(0, 1fr);
+      gap: 40px;
+      align-items: start
+    }
+
+    .toc {
+      position: sticky;
+      top: 76px;
+      display: none;
+      font-size: .9rem
+    }
+
+    .toc ol {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+      display: grid;
+      gap: 2px
+    }
+
+    .toc a {
+      color: var(--muted);
+      display: block;
+      padding: .3em .6em;
+      border-radius: 7px;
+      border-left: 2px solid transparent
+    }
+
+    .toc a:hover,
+    .toc a.active {
+      color: var(--fg);
+      background: var(--panel);
+      border-left-color: var(--accent);
+      text-decoration: none
+    }
+
+    .toc .toc-title {
+      color: var(--muted);
+      font-size: .72rem;
+      text-transform: uppercase;
+      letter-spacing: .08em;
+      padding: 0 .6em .5em
+    }
+
+    @media (min-width: 1000px) {
+      .toc {
+        display: block
+      }
+
+      .navlinks {
+        display: none
+      }
+    }
+
     section {
-      padding: 56px 0;
-      border-bottom: 1px solid var(--border)
+      padding: 52px 0;
+      border-bottom: 1px solid var(--border);
+      scroll-margin-top: 72px
+    }
+
+    section:last-of-type {
+      border-bottom: none
     }
 
     h1,
     h2,
     h3 {
-      line-height: 1.2;
-      margin: 0 0 .4em
+      line-height: 1.22;
+      margin: 0 0 .5em
     }
 
     h2 {
-      font-size: 1.6rem;
-      letter-spacing: -.01em
+      font-size: clamp(1.35rem, 3vw, 1.7rem);
+      letter-spacing: -.015em;
+      display: flex;
+      align-items: center;
+      gap: .5em
     }
 
     h2 .em {
       color: var(--accent)
     }
 
+    h3 {
+      font-size: 1.08rem
+    }
+
+    p {
+      margin: 0 0 1em
+    }
+
     p.lead {
       color: var(--muted);
-      font-size: 1.05rem
+      font-size: 1.06rem;
+      max-width: 68ch
     }
 
     code,
     kbd {
       font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-      font-size: .9em
+      font-size: .88em
     }
 
     code {
       background: #16202b;
-      padding: .12em .4em;
+      padding: .1em .4em;
       border-radius: 5px;
       border: 1px solid var(--border)
     }
 
     pre {
+      position: relative;
       background: var(--code);
       border: 1px solid var(--border);
-      border-radius: 10px;
+      border-radius: var(--rad);
       padding: 16px;
-      overflow: auto
+      overflow: auto;
+      margin: 0 0 1em
     }
 
     pre code {
       background: none;
       border: none;
-      padding: 0
+      padding: 0;
+      font-size: .86rem;
+      line-height: 1.55
     }
 
-    /* HERO */
+    .copy {
+      position: absolute;
+      top: 8px;
+      right: 8px;
+      font: 600 .72rem system-ui, sans-serif;
+      color: var(--muted);
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 7px;
+      padding: .35em .6em;
+      cursor: pointer;
+      opacity: .85;
+    }
+
+    .copy:hover {
+      color: var(--fg);
+      opacity: 1
+    }
+
+    .copy.done {
+      color: var(--accent);
+      border-color: var(--accent)
+    }
+
+    /* ---- Hero ---- */
     .hero {
       padding: 0;
       border-bottom: 1px solid var(--border)
@@ -124,17 +289,16 @@
 
     .hero .inner {
       text-align: center;
-      padding: 36px 20px 44px
+      padding: 30px 20px 40px
     }
 
-    /* Self-contained CSS typing animation (no external SVG dependency) */
     .type-line {
-      font: 500 clamp(.95rem, 2.4vw, 1.15rem) ui-monospace, SFMono-Regular, Menlo, monospace;
+      font: 500 clamp(.9rem, 2.3vw, 1.1rem) ui-monospace, Menlo, monospace;
       color: var(--accent);
       height: 1.6em;
       overflow: hidden;
       white-space: nowrap;
-      margin: 10px auto 0
+      margin: 6px auto 0
     }
 
     .type-line span {
@@ -143,7 +307,7 @@
       white-space: nowrap;
       border-right: .12em solid var(--accent);
       width: 0;
-      animation: typing 4.5s steps(30, end) infinite, blink .8s step-end infinite
+      animation: typing 5s steps(34, end) infinite, blink .8s step-end infinite
     }
 
     @keyframes typing {
@@ -151,15 +315,15 @@
         width: 0
       }
 
-      30% {
-        width: 30ch
+      25% {
+        width: 34ch
       }
 
-      70% {
-        width: 30ch
+      72% {
+        width: 34ch
       }
 
-      95%,
+      96%,
       100% {
         width: 0
       }
@@ -171,7 +335,7 @@
       }
     }
 
-    @media (prefers-reduced-motion:reduce) {
+    @media (prefers-reduced-motion: reduce) {
       .type-line span {
         animation: none;
         width: auto;
@@ -180,9 +344,9 @@
     }
 
     .hero h1 {
-      font-size: clamp(2rem, 6vw, 3.2rem);
+      font-size: clamp(2.1rem, 6vw, 3.4rem);
       letter-spacing: -.03em;
-      margin: .2em 0
+      margin: .15em 0 .1em
     }
 
     .hero h1 .em {
@@ -190,85 +354,203 @@
     }
 
     .hero .sub {
+      color: var(--fg);
+      font-size: clamp(1.05rem, 2.6vw, 1.35rem);
+      font-weight: 600;
+      margin: .2em 0
+    }
+
+    .hero .sell {
       color: var(--muted);
-      font-size: clamp(1rem, 2.6vw, 1.25rem)
+      font-size: clamp(.95rem, 2.2vw, 1.08rem);
+      max-width: 40ch;
+      margin: .4em auto 0
+    }
+
+    .pills {
+      margin-top: 18px;
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      justify-content: center
     }
 
     .pill {
       display: inline-block;
-      margin: 18px 4px 0;
-      padding: .35em .9em;
+      padding: .32em .85em;
       border: 1px solid var(--border);
       border-radius: 999px;
       color: var(--muted);
-      font-size: .85rem;
+      font-size: .82rem;
       background: var(--panel)
     }
 
-    /* FLASH CARD */
-    .flash-card {
+    .pill img {
+      vertical-align: middle
+    }
+
+    /* ---- Generic cards / grids ---- */
+    .grid {
+      display: grid;
+      gap: 16px;
+      grid-template-columns: repeat(auto-fit, minmax(230px, 1fr))
+    }
+
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: var(--rad);
+      padding: 18px
+    }
+
+    .card h3 {
+      margin-bottom: .4em
+    }
+
+    .card p {
+      color: var(--muted);
+      margin: 0
+    }
+
+    .note {
+      border-left: 3px solid var(--warn);
+      background: #1a1608;
+      padding: 12px 16px;
+      border-radius: 0 8px 8px 0;
+      color: #eadfbf;
+      margin: 16px 0
+    }
+
+    .note.info {
+      border-color: var(--accent2);
+      background: #06151f;
+      color: #cfe6f5
+    }
+
+    .note.ok {
+      border-color: var(--accent);
+      background: #07180f;
+      color: #c8f5da
+    }
+
+    .note b {
+      color: inherit
+    }
+
+    .note p:last-child {
+      margin-bottom: 0
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin: 8px 0 1.2em;
+      font-size: .94rem
+    }
+
+    th,
+    td {
+      text-align: left;
+      padding: 9px 12px;
+      border-bottom: 1px solid var(--border);
+      vertical-align: top
+    }
+
+    th {
+      color: var(--muted);
+      font-weight: 600;
+      font-size: .78rem;
+      text-transform: uppercase;
+      letter-spacing: .04em
+    }
+
+    td code {
+      white-space: nowrap
+    }
+
+    .table-scroll {
+      overflow-x: auto
+    }
+
+    /* ---- Flash + console cards ---- */
+    .tool {
       background: linear-gradient(180deg, #0f1a22, #0c141b);
       border: 1px solid var(--border);
       border-radius: 16px;
-      padding: 28px;
+      padding: 24px;
       margin-top: 8px
     }
 
-    .flash-btn {
+    .btnrow {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      align-items: center
+    }
+
+    .btn {
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      gap: .6em;
-      width: 100%;
-      max-width: 420px;
-      margin: 0 auto;
-      display: flex;
-      font-size: 1.2rem;
-      font-weight: 700;
+      gap: .5em;
+      font: 700 1rem system-ui, sans-serif;
+      border: none;
+      border-radius: 10px;
+      padding: 13px 20px;
+      cursor: pointer;
+      transition: transform .08s, box-shadow .2s, opacity .2s;
+    }
+
+    .btn:active {
+      transform: translateY(1px)
+    }
+
+    .btn.primary {
       color: #04120a;
       background: linear-gradient(180deg, #00ff88, #00c766);
-      border: none;
-      border-radius: 12px;
-      padding: 18px 26px;
-      cursor: pointer;
-      box-shadow: 0 8px 30px rgba(0, 230, 118, .25);
-      transition: transform .08s, box-shadow .2s;
+      box-shadow: 0 8px 26px rgba(0, 230, 118, .22)
     }
 
-    .flash-btn:hover {
-      transform: translateY(-1px);
-      box-shadow: 0 12px 36px rgba(0, 230, 118, .35)
+    .btn.primary:hover {
+      box-shadow: 0 12px 32px rgba(0, 230, 118, .32)
     }
 
-    .flash-btn:active {
-      transform: translateY(0)
+    .btn.ghost {
+      background: var(--panel);
+      color: var(--fg);
+      border: 1px solid var(--border)
     }
 
-    .flash-btn[disabled] {
-      opacity: .55;
+    .btn.ghost:hover {
+      border-color: var(--accent2)
+    }
+
+    .btn.small {
+      font-size: .85rem;
+      padding: 8px 13px;
+      font-weight: 600
+    }
+
+    .btn[disabled] {
+      opacity: .5;
       cursor: not-allowed;
-      filter: grayscale(.3);
       box-shadow: none
     }
 
-    .hint {
+    .status {
+      margin: 12px 0 0;
       color: var(--muted);
-      font-size: .9rem;
-      text-align: center;
-      margin-top: 14px
-    }
-
-    .hint .warn {
-      color: var(--warn)
+      min-height: 1.4em;
+      font-size: .92rem
     }
 
     .progress {
-      height: 12px;
+      height: 10px;
       background: #0a1219;
       border: 1px solid var(--border);
       border-radius: 999px;
       overflow: hidden;
-      margin: 18px 0 6px;
+      margin: 14px 0 4px;
       display: none
     }
 
@@ -279,26 +561,20 @@
       transition: width .15s
     }
 
-    .status {
-      text-align: center;
-      color: var(--muted);
-      min-height: 1.4em;
-      font-size: .95rem
-    }
-
     .log {
-      display: none;
+      display: block;
       background: var(--code);
       border: 1px solid var(--border);
       border-radius: 10px;
-      margin-top: 16px;
-      padding: 12px;
-      height: 200px;
+      margin-top: 12px;
+      padding: 10px 12px;
+      height: 220px;
       overflow: auto;
       white-space: pre-wrap;
-      font-family: ui-monospace, monospace;
-      font-size: .8rem;
-      color: #a9b7c4
+      font-family: ui-monospace, Menlo, monospace;
+      font-size: .78rem;
+      line-height: 1.5;
+      color: #9fb0bf;
     }
 
     .log .ok {
@@ -306,31 +582,180 @@
     }
 
     .log .err {
-      color: #ff5c7a
+      color: var(--danger)
     }
 
-    /* GRIDS */
-    .grid {
+    .log .ev {
+      color: var(--accent2)
+    }
+
+    .log .cmd {
+      color: #e6edf3
+    }
+
+    .log .sys {
+      color: #6f7f8e
+    }
+
+    /* Console panel */
+    .console-head {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 14px
+    }
+
+    .port-chip {
+      font: 600 .8rem ui-monospace, monospace;
+      color: var(--muted);
+      background: var(--panel2);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: .35em .8em;
+      max-width: 100%;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap
+    }
+
+    .port-chip.live {
+      color: var(--accent);
+      border-color: var(--accent)
+    }
+
+    /* Status strip */
+    .strip {
       display: grid;
-      gap: 18px;
-      grid-template-columns: repeat(auto-fit, minmax(240px, 1fr))
+      grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+      gap: 10px;
+      margin: 4px 0 14px
     }
 
-    .card {
-      background: var(--panel);
+    .stat {
+      background: var(--panel2);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 14px
+    }
+
+    .stat .k {
+      color: var(--muted);
+      font-size: .72rem;
+      text-transform: uppercase;
+      letter-spacing: .05em
+    }
+
+    .stat .v {
+      font-size: 1.15rem;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums
+    }
+
+    .stat .v.ok {
+      color: var(--accent)
+    }
+
+    .stat .v.off {
+      color: var(--muted)
+    }
+
+    .quick {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin: 0 0 14px
+    }
+
+    .inputline {
+      display: flex;
+      gap: 8px;
+      margin-top: 10px
+    }
+
+    .inputline input {
+      flex: 1;
+      min-width: 0;
+      background: var(--code);
+      color: var(--fg);
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      padding: 11px 13px;
+      font: .9rem ui-monospace, Menlo, monospace;
+    }
+
+    .inputline input:focus {
+      border-color: var(--accent2)
+    }
+
+    /* WiFi form */
+    .wifi-form {
+      background: var(--panel2);
       border: 1px solid var(--border);
       border-radius: 12px;
-      padding: 20px
+      padding: 16px;
+      margin: 0 0 14px;
+      display: none
     }
 
-    .card h3 {
-      font-size: 1.05rem;
-      margin-bottom: .5em
+    .wifi-form.open {
+      display: block
     }
 
-    .card p {
+    .field {
+      margin-bottom: 12px
+    }
+
+    .field label {
+      display: block;
+      font-size: .85rem;
       color: var(--muted);
-      margin: 0
+      margin-bottom: .35em
+    }
+
+    .field input[type=text],
+    .field input[type=password] {
+      width: 100%;
+      background: var(--code);
+      color: var(--fg);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px 12px;
+      font: .92rem ui-monospace, Menlo, monospace;
+    }
+
+    .field input:focus {
+      border-color: var(--accent2)
+    }
+
+    .row3 {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 10px
+    }
+
+    .static-opts {
+      display: none;
+      margin-top: 10px
+    }
+
+    .static-opts.open {
+      display: block
+    }
+
+    .check {
+      display: flex;
+      align-items: center;
+      gap: .5em;
+      font-size: .9rem;
+      color: var(--fg)
+    }
+
+    @media (max-width: 560px) {
+      .row3 {
+        grid-template-columns: 1fr
+      }
     }
 
     .steps {
@@ -339,33 +764,33 @@
       padding: 0;
       margin: 0;
       display: grid;
-      gap: 14px
+      gap: 12px
     }
 
     .steps li {
       position: relative;
-      padding: 16px 18px 16px 60px;
+      padding: 14px 16px 14px 56px;
       background: var(--panel);
       border: 1px solid var(--border);
-      border-radius: 12px
+      border-radius: var(--rad)
     }
 
     .steps li::before {
       counter-increment: step;
       content: counter(step);
       position: absolute;
-      left: 16px;
-      top: 50%;
-      transform: translateY(-50%);
-      width: 30px;
-      height: 30px;
+      left: 15px;
+      top: 14px;
+      width: 28px;
+      height: 28px;
       border-radius: 50%;
       background: var(--accent);
       color: #04120a;
       font-weight: 800;
       display: flex;
       align-items: center;
-      justify-content: center
+      justify-content: center;
+      font-size: .85rem
     }
 
     .steps li b {
@@ -376,403 +801,1056 @@
       color: var(--muted)
     }
 
-    .note {
-      border-left: 3px solid var(--warn);
-      background: #1a1608;
-      padding: 12px 16px;
-      border-radius: 0 8px 8px 0;
-      color: #e8dcc0;
-      margin: 16px 0
+    .decision {
+      display: grid;
+      gap: 14px;
+      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+      margin: 18px 0
     }
 
-    .note.info {
-      border-color: var(--accent2);
-      background: #081620;
-      color: #cfe6f5
+    .decision .path {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: var(--rad);
+      padding: 18px
     }
 
-    table {
-      width: 100%;
-      border-collapse: collapse;
-      margin: 10px 0
+    .decision .path h3 {
+      display: flex;
+      align-items: center;
+      gap: .4em
     }
 
-    th,
-    td {
-      text-align: left;
-      padding: 10px 12px;
-      border-bottom: 1px solid var(--border)
-    }
-
-    th {
-      color: var(--muted);
-      font-weight: 600;
-      font-size: .85rem;
-      text-transform: uppercase;
-      letter-spacing: .04em
-    }
-
-    td code {
-      white-space: nowrap
+    .decision .path .tag {
+      font-size: .72rem;
+      font-weight: 700;
+      color: #04120a;
+      background: var(--accent);
+      padding: .15em .55em;
+      border-radius: 999px
     }
 
     footer {
       padding: 40px 0;
       color: var(--muted);
-      text-align: center;
-      font-size: .9rem
+      font-size: .9rem;
+      border-top: 1px solid var(--border)
     }
 
-    footer a {
-      margin: 0 8px
+    footer .links {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px 18px;
+      margin-bottom: 10px
     }
 
-    .kbdrow {
-      margin-top: 10px
+    .sr-only {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      padding: 0;
+      margin: -1px;
+      overflow: hidden;
+      clip: rect(0, 0, 0, 0);
+      border: 0
     }
 
-    @media(max-width:560px) {
+    .mono {
+      font-family: ui-monospace, Menlo, monospace
+    }
+
+    @media (max-width: 560px) {
       section {
         padding: 40px 0
       }
 
-      .flash-card {
-        padding: 20px
+      .tool {
+        padding: 18px
       }
     }
   </style>
 </head>
 
 <body>
+  <a href="#how" class="sr-only">Skip to content</a>
+
+  <!-- ============ STICKY NAV ============ -->
+  <nav class="topnav">
+    <div class="wrap bar">
+      <span class="brand">ESP<span class="em">-</span>Adblock</span>
+      <div class="navlinks" aria-label="Sections">
+        <a href="#how">How</a>
+        <a href="#hardware">Hardware</a>
+        <a href="#install">Install</a>
+        <a href="#configure">Configure</a>
+        <a href="#console">Console</a>
+        <a href="#run">Run</a>
+        <a href="#stats">Stats</a>
+        <a href="#arch">Architecture</a>
+        <a href="#trouble">Troubleshooting</a>
+      </div>
+    </div>
+  </nav>
 
   <!-- ============ HERO ============ -->
   <header class="hero">
-    <img class="banner" alt="ESP-Adblock"
-      src="https://capsule-render.vercel.app/api?type=waving&color=gradient&customColorList=1,2,4,5,10,11,12,14,15,20,21,24,28&height=180&section=header&text=ESP%20Adblock&fontSize=64&animation=twinkling&fontAlignY=35&desc=Network-wide%20ad%20blocking%20on%20a%20%247%20board&descAlignY=58&descAlign=50">
+    <img class="banner" alt="" aria-hidden="true"
+      src="https://capsule-render.vercel.app/api?type=waving&color=gradient&customColorList=1,2,4,5,10,11,12,14,15,20,21,24,28&height=120&section=header&animation=twinkling">
     <div class="inner wrap">
-      <div class="type-line" aria-hidden="true"><span>Blocking ads at the DNS level</span></div>
+      <div class="type-line" aria-hidden="true"><span>Flash · configure · monitor — in your browser</span></div>
       <h1>ESP<span class="em">-</span>Adblock</h1>
       <p class="sub">Network-wide ad blocking on a $7 board.</p>
-      <span class="pill">🛡️ DNS sinkhole</span>
-      <span class="pill">⚡ 778k domains</span>
-      <span class="pill">🔌 Flash from your browser</span>
+      <p class="sell">Flash, configure, and watch it work — all in your browser. No phone. No terminal.</p>
+      <div class="pills">
+        <span class="pill">MIT licensed</span>
+        <span class="pill">Seeed XIAO ESP32-C5</span>
+        <span class="pill">No Raspberry&nbsp;Pi</span>
+        <span class="pill">778k domains</span>
+      </div>
     </div>
   </header>
 
-  <!-- ============ WHAT IS IT ============ -->
-  <section id="what">
-    <div class="wrap">
-      <h2>What is <span class="em">ESP-Adblock</span>?</h2>
-      <p class="lead">A tiny DNS sinkhole that runs on a Seeed XIAO ESP32-C5. Point your
-        router's DNS at it and every device on your network — phones, TVs, laptops,
-        smart speakers — gets ad and tracker domains answered with <code>0.0.0.0</code>
-        before they ever load.</p>
-      <div class="grid" style="margin-top:22px">
-        <div class="card">
-          <h3>🕳️ DNS sinkholing</h3>
-          <p>Blocked domains resolve to a
-            black hole. The browser can't reach the ad server, so the request dies
-            instantly — no proxy, no app, no per-device setup.</p>
-        </div>
-        <div class="card">
-          <h3>🧠 Runs on-device</h3>
-          <p>UDP:53 sink + forwarder, a
-            memory-mapped 778k-domain blocklist, a PSRAM cache and a TCP:53 relay — all
-            on one core, no cloud.</p>
-        </div>
-        <div class="card">
-          <h3>🔐 No baked secrets</h3>
-          <p>The universal firmware ships
-            with zero credentials. It opens its own setup hotspot so you provision Wi-Fi
-            from your phone.</p>
-        </div>
-      </div>
-      <div class="note">
-        <b>Not a silver bullet.</b> DNS blocking can't beat same-origin or
-        anti-adblock "case-(c)" canaries — YouTube, Twitch and Spotify serve ads from
-        the content domain itself. For those, pair this with a content blocker like
-        <a href="https://github.com/gorhill/uBlock" target="_blank" rel="noopener">uBlock Origin</a>.
-      </div>
-    </div>
-  </section>
+  <div class="wrap">
+    <div class="layout">
+      <!-- ============ SIDE TOC (desktop) ============ -->
+      <aside class="toc" aria-label="Table of contents">
+        <div class="toc-title">On this page</div>
+        <ol>
+          <li><a href="#how">How it works</a></li>
+          <li><a href="#hardware">Hardware &amp; wiring</a></li>
+          <li><a href="#install">Install</a></li>
+          <li><a href="#configure">Configure Wi-Fi</a></li>
+          <li><a href="#console">Serial console</a></li>
+          <li><a href="#run">Run it</a></li>
+          <li><a href="#stats">Stats &amp; updates</a></li>
+          <li><a href="#reality">Anti-adblocker reality</a></li>
+          <li><a href="#arch">Architecture</a></li>
+          <li><a href="#security">Security notes</a></li>
+          <li><a href="#trouble">Troubleshooting</a></li>
+          <li><a href="#about">Contributing &amp; FAQ</a></li>
+        </ol>
+      </aside>
 
-  <!-- ============ HARDWARE ============ -->
-  <section id="hardware">
-    <div class="wrap">
-      <h2>🛠️ What you need</h2>
-      <div class="grid">
-        <div class="card">
-          <h3>Seeed XIAO ESP32-C5</h3>
-          <p>8 MB flash, 8 MB PSRAM,
-            dual-band Wi-Fi 6. The board this firmware targets.</p>
-        </div>
-        <div class="card">
-          <h3>USB-C <u>data</u> cable</h3>
-          <p>Must be a data cable —
-            charge-only cables won't enumerate the serial port and can't be flashed.</p>
-        </div>
-        <div class="card">
-          <h3>Chrome, Edge or Brave</h3>
-          <p>Desktop Chrome/Edge ≥ 89
-            (Web Serial). Firefox and Safari are <b>not</b> supported for flashing.</p>
-        </div>
-      </div>
-    </div>
-  </section>
+      <main>
 
-  <!-- ============ FLASH ============ -->
-  <section id="flash">
-    <div class="wrap">
-      <h2>⚡ Flash it <span class="em">from your browser</span></h2>
-      <p class="lead">Plug the board in over USB-C, then click below. No toolchain,
-        no Python, no drivers. The whole firmware + blocklist is written over Web Serial.</p>
+        <!-- ============ B. HOW IT WORKS ============ -->
+        <section id="how">
+          <h2>🧭 How it works</h2>
+          <p class="lead">Every time a device loads a web page, its first stop is a <b>DNS resolver</b>
+            — the phone book that turns <code>ads.example.com</code> into an IP address. If the resolver
+            says "that name doesn't exist," the browser can't find the ad server. The ad never loads.</p>
+          <p class="lead">ESP-Adblock is that resolver. It runs a DNS server on a tiny board, checks each
+            name against a blocklist of ~778k ad &amp; tracker domains, and answers blocked ones with
+            <code>0.0.0.0</code> (a black hole). Real domains are forwarded upstream as normal.
+          </p>
+          <div class="grid" style="margin-top:22px">
+            <div class="card">
+              <h3>🕳️ DNS sinkholing</h3>
+              <p>Blocked domains point at <code>0.0.0.0</code>, so the request dies before it
+                ever reaches an ad server. No proxy, no per-app setup.</p>
+            </div>
+            <div class="card">
+              <h3>🌐 Network-wide, zero apps</h3>
+              <p>Point your one router at the board and every device — phones, TVs, laptops,
+                speakers — is covered at once.</p>
+            </div>
+            <div class="card">
+              <h3>⚡ Fast &amp; local</h3>
+              <p>Replies are cached in PSRAM with the real TTL. Blocked names answer in well
+                under a millisecond; nothing leaves your LAN.</p>
+            </div>
+          </div>
+        </section>
 
-      <div class="flash-card">
-        <button id="flashBtn" class="flash-btn">⚡ Flash Device</button>
-        <p class="hint" id="fallbackHint">
-          If the button doesn't work, ensure you are using <b>Chrome/Edge</b>,
-          close any serial monitors, and plug in your device.
-        </p>
+        <!-- ============ C. HARDWARE ============ -->
+        <section id="hardware">
+          <h2>🔌 Hardware &amp; wiring</h2>
+          <div class="grid">
+            <div class="card">
+              <h3>Seeed XIAO ESP32-C5</h3>
+              <p>8&nbsp;MB flash, 8&nbsp;MB PSRAM, dual-band Wi-Fi 6. Any USB-C power source works.</p>
+            </div>
+            <div class="card">
+              <h3>USB-C <u>data</u> cable</h3>
+              <p><b>Data-capable, not charge-only.</b> This is the #1 reason flashing "doesn't
+                see the board" — a charge-only cable never enumerates.</p>
+            </div>
+            <div class="card">
+              <h3>Power for 24/7</h3>
+              <p>For always-on use, plug it into a <b>wall adapter</b> — not a sleeping laptop
+                (whose USB may cut power).</p>
+            </div>
+            <div class="card">
+              <h3>Antenna &amp; placement</h3>
+              <p>Attach the u.FL antenna and keep the board off metal and out of a far corner
+                for the best 2.4&nbsp;GHz reception.</p>
+            </div>
+          </div>
+          <div class="note">
+            <b>No wired networking.</b> The ESP32-C5 has no Ethernet MAC; networking is Wi-Fi
+            only. (A wired build would need an SPI W5500 — out of scope.)
+          </div>
+        </section>
 
-        <div class="progress" id="progress">
-          <div id="bar"></div>
-        </div>
-        <p class="status" id="status">Idle.</p>
-        <pre class="log" id="log"></pre>
-      </div>
+        <!-- ============ D. INSTALL ============ -->
+        <section id="install">
+          <h2>⚡ Install</h2>
+          <p class="lead">Plug the board in over USB-C and click below. The whole firmware + blocklist
+            is written over Web Serial in your browser — no toolchain, no Python, no drivers.</p>
 
-      <h3 style="margin-top:34px">Prefer the terminal?</h3>
-      <p class="lead">Download the same binaries from <code>docs/firmware/</code> and run:</p>
-      <pre><code>esptool --chip esp32c5 --port &lt;PORT&gt; write_flash \
+          <div class="tool">
+            <div class="btnrow">
+              <button id="flashBtn" class="btn primary" type="button">⚡ Flash device</button>
+              <span class="status" id="flashStatus" role="status" aria-live="polite">Idle.</span>
+            </div>
+            <div class="progress" id="flashProgress" aria-hidden="true">
+              <div id="flashBar"></div>
+            </div>
+
+            <div id="serialFallback" class="note" style="display:none"></div>
+
+            <pre id="flashLog" class="log" style="display:none" aria-label="Flash log"></pre>
+          </div>
+
+          <div class="note" id="flashHint">
+            After flashing completes, the board hard-resets into the app — this page then offers to
+            open the <a href="#console">Serial Console</a> so you can configure Wi-Fi immediately.
+          </div>
+
+          <h3 style="margin-top:30px">Prefer the terminal?</h3>
+          <p class="lead">Download the five files and write them with <code>esptool</code>:</p>
+          <div class="table-scroll">
+            <table>
+              <tr>
+                <th>File</th>
+                <th>Offset</th>
+                <th>Why this offset</th>
+              </tr>
+              <tr>
+                <td><a href="firmware/bootloader.bin" download>bootloader.bin</a></td>
+                <td><code>0x2000</code></td>
+                <td>RISC-V C5 bootloader starts here (not <code>0x0</code>).</td>
+              </tr>
+              <tr>
+                <td><a href="firmware/partitions.bin" download>partitions.bin</a></td>
+                <td><code>0x8000</code></td>
+                <td>The custom <code>custom8</code> partition table.</td>
+              </tr>
+              <tr>
+                <td><a href="firmware/boot_app0.bin" download>boot_app0.bin</a></td>
+                <td><code>0xE000</code></td>
+                <td>otadata — tells the bootloader to boot <code>ota_0</code>.</td>
+              </tr>
+              <tr>
+                <td><a href="firmware/app.bin" download>app.bin</a></td>
+                <td><code>0x10000</code></td>
+                <td>The application itself (2&nbsp;MB slot).</td>
+              </tr>
+              <tr>
+                <td><a href="firmware/blocklist.bin" download>blocklist.bin</a></td>
+                <td><code>0x210000</code></td>
+                <td>The <code>blocks</code> data partition — mmap'd at boot.</td>
+              </tr>
+            </table>
+          </div>
+          <pre><code>esptool --chip esp32c5 --port &lt;PORT&gt; write_flash \
   0x2000 bootloader.bin 0x8000 partitions.bin 0xE000 boot_app0.bin \
   0x10000 app.bin 0x210000 blocklist.bin</code></pre>
-      <p class="hint" style="text-align:left">Tip: on macOS the port looks like
-        <code>/dev/cu.usbmodem*</code>; on Linux <code>/dev/ttyACM0</code>; on Windows
-        <code>COMx</code>.
-      </p>
-    </div>
-  </section>
+          <p class="mono" style="color:var(--muted);font-size:.85rem">
+            macOS <code>/dev/cu.usbmodem*</code> · Linux <code>/dev/ttyACM0</code> · Windows <code>COMx</code></p>
+        </section>
 
-  <!-- ============ PROVISIONING ============ -->
-  <section id="setup">
-    <div class="wrap">
-      <h2>📶 After flashing — connect it to Wi-Fi</h2>
-      <p class="lead">The firmware has no baked credentials. On first boot it opens its
-        own setup hotspot so the same binary works on any network.</p>
-      <ol class="steps">
-        <li><b>Power up.</b> <span>The board reboots into setup mode and creates an open
-            Wi-Fi hotspot named <code>esp-adblock-setup</code>.</span></li>
-        <li><b>Join it from your phone.</b> <span>Connect to
-            <code>esp-adblock-setup</code> (open — safe, it has no internet path and no
-            route to your LAN).</span></li>
-        <li><b>Open <code>http://192.168.4.1</code>.</b> <span>Enter your home Wi-Fi
-            name and password. Optionally tick <i>Use static IP</i> and fill IP / gateway /
-            mask.</span></li>
-        <li><b>Wait for the reboot.</b> <span>The board joins your network and shows
-            <b>“Connected — IP: x.x.x.x”</b>, then the setup hotspot shuts down.</span></li>
-        <li><b>Point your DNS at it.</b> <span>Find the IP in your router's client list,
-            then set it as your router's DNS (DHCP option 6). Done.</span></li>
-      </ol>
-      <div class="note info">Want to change Wi-Fi later? Hit
-        <code>http://&lt;device-ip&gt;:8080/reset-wifi</code>, or hold the <b>BOOT</b>
-        button for 5&nbsp;seconds — the setup hotspot returns.
-      </div>
-    </div>
-  </section>
+        <!-- ============ E. CONFIGURE ============ -->
+        <section id="configure">
+          <h2>📶 Configure Wi-Fi</h2>
+          <p class="lead">The firmware has <b>no baked credentials</b> — the same binary works on any
+            network. There are two doors in; pick based on where the board lives.</p>
 
-  <!-- ============ STATS / CONTROL ============ -->
-  <section id="control">
-    <div class="wrap">
-      <h2>📊 Stats &amp; control</h2>
-      <p class="lead">Every device runs a tiny LAN admin API on <code>:8080</code>.</p>
-      <table>
-        <tr>
-          <th>Endpoint</th>
-          <th>What it does</th>
-        </tr>
-        <tr>
-          <td><code>GET /stats</code></td>
-          <td>Live JSON counters: queries, blocked,
-            forwarded, cached, heap, PSRAM, blocklist size.</td>
-        </tr>
-        <tr>
-          <td><code>POST /upload</code></td>
-          <td>Swap the blocklist over the air
-            (needs the <code>X-Blocklist-Token</code> header).</td>
-        </tr>
-        <tr>
-          <td><code>GET /reset-wifi</code></td>
-          <td>Clear Wi-Fi creds and reboot into
-            the setup hotspot.</td>
-        </tr>
-      </table>
-      <pre><code># live stats
+          <div class="decision">
+            <div class="path">
+              <h3><span class="tag">Path 1</span> Desk / laptop</h3>
+              <p style="color:var(--muted)">Use the <a href="#console">Serial Console</a> on this page:
+                connect the board, click <b>Set Wi-Fi</b>, done. No phone needed.</p>
+            </div>
+            <div class="path">
+              <h3><span class="tag">Path 2</span> Headless / closet / router</h3>
+              <p style="color:var(--muted)">Use the soft-AP with a phone: join
+                <code>esp-adblock-setup</code>, open <code>http://192.168.4.1</code>, enter Wi-Fi.
+                This is the only option when no computer is at the box.
+              </p>
+            </div>
+          </div>
+
+          <h3>Path 1 — browser serial console</h3>
+          <ol class="steps">
+            <li><b>Plug the board in</b> <span>over USB-C to the computer running this page.</span></li>
+            <li><b>Open the <a href="#console">Serial Console</a></b> <span>and click Connect — pick your board's
+                port.</span></li>
+            <li><b>Click Set Wi-Fi</b> <span>enter your SSID + password (optionally a static IP) and send.
+                The "wifi_connected" event confirms it.</span></li>
+          </ol>
+
+          <h3 style="margin-top:26px">Path 2 — soft-AP setup hotspot</h3>
+          <ol class="steps">
+            <li><b>Power up.</b> <span>With no stored credentials, the board opens an open Wi-Fi hotspot
+                named <code>esp-adblock-setup</code>.</span></li>
+            <li><b>Join it from your phone.</b> <span>It's open and safe — no internet path, no route to
+                your LAN; only your phone, inches away.</span></li>
+            <li><b>Open <code>http://192.168.4.1</code>.</b> <span>Enter your home Wi-Fi name/password
+                (optionally a static IP) and submit.</span></li>
+            <li><b>Wait for the reboot.</b> <span>The board joins your network and shows
+                <b>"Connected — IP: x.x.x.x"</b>, then the hotspot shuts down.</span></li>
+          </ol>
+          <div class="note info">
+            <b>Change Wi-Fi later?</b> Over serial: <a href="#console">WIFI_CLEAR</a> then Set Wi-Fi.
+            On the LAN: <code>http://&lt;device-ip&gt;:8080/reset-wifi</code>. Or hold the <b>BOOT</b>
+            button 5&nbsp;s — the setup hotspot returns.
+          </div>
+        </section>
+
+        <!-- ============ F. SERIAL CONSOLE ============ -->
+        <section id="console">
+          <h2>🎛️ Serial console</h2>
+          <p class="lead">Talk to the running firmware over USB. Same port as the flasher — connect,
+            set Wi-Fi, read live stats, and watch events without leaving this tab.</p>
+
+          <div class="tool">
+            <div class="console-head">
+              <div class="btnrow">
+                <button id="connBtn" class="btn ghost" type="button">🔌 Connect</button>
+                <button id="clearBtn" class="btn ghost small" type="button">Clear log</button>
+              </div>
+              <span class="port-chip" id="portChip">no port</span>
+            </div>
+
+            <!-- Parsed status strip -->
+            <div class="strip">
+              <div class="stat">
+                <div class="k">Link</div>
+                <div class="v off" id="stLink">—</div>
+              </div>
+              <div class="stat">
+                <div class="k">IP</div>
+                <div class="v off" id="stIp">—</div>
+              </div>
+              <div class="stat">
+                <div class="k">Blocked</div>
+                <div class="v" id="stBlocked">—</div>
+              </div>
+              <div class="stat">
+                <div class="k">Queries</div>
+                <div class="v" id="stQueries">—</div>
+              </div>
+            </div>
+
+            <!-- Quick actions -->
+            <div class="quick">
+              <button class="btn small ghost" data-cmd="STATS" type="button">Get stats</button>
+              <button class="btn small ghost" id="wifiGetBtn" type="button">Read Wi-Fi</button>
+              <button class="btn small ghost" id="wifiSetToggle" type="button">Set Wi-Fi</button>
+              <button class="btn small ghost" data-cmd="WIFI_CLEAR" type="button">Clear Wi-Fi</button>
+              <button class="btn small ghost" data-cmd="REBOOT" type="button">Reboot</button>
+            </div>
+
+            <!-- Set Wi-Fi form -->
+            <form class="wifi-form" id="wifiForm" autocomplete="off">
+              <div class="field">
+                <label for="wSsid">Wi-Fi name (SSID)</label>
+                <input type="text" id="wSsid" maxlength="32" placeholder="My Home Net" required>
+              </div>
+              <div class="field">
+                <label for="wPass">Password</label>
+                <input type="password" id="wPass" maxlength="64" placeholder="••••••••">
+              </div>
+              <label class="check"><input type="checkbox" id="wStatic"> Use a static IP</label>
+              <div class="static-opts" id="staticOpts">
+                <div class="row3" style="margin-top:10px">
+                  <div class="field"><label for="wIp">IP</label><input type="text" id="wIp" placeholder="192.168.1.53">
+                  </div>
+                  <div class="field"><label for="wGw">Gateway</label><input type="text" id="wGw"
+                      placeholder="192.168.1.1"></div>
+                  <div class="field"><label for="wMask">Mask</label><input type="text" id="wMask"
+                      placeholder="255.255.255.0"></div>
+                </div>
+              </div>
+              <div class="btnrow" style="margin-top:6px">
+                <button class="btn primary small" type="submit">Send Wi-Fi</button>
+                <span class="status" id="wifiStatus" role="status" aria-live="polite"></span>
+              </div>
+            </form>
+
+            <pre class="log" id="conLog" aria-label="Serial log" aria-live="polite"></pre>
+
+            <form class="inputline" id="rawForm" autocomplete="off">
+              <label for="rawInput" class="sr-only">Command</label>
+              <input type="text" id="rawInput" placeholder="Type a command, e.g. PING or STATS" spellcheck="false">
+              <button class="btn ghost small" type="submit">Send</button>
+            </form>
+          </div>
+
+          <div class="note info">
+            <b>How this connects.</b> The console speaks the firmware's line protocol
+            (<a href="https://github.com/coconut-is-tasty/esp-adblock/blob/main/docs/SERIAL_PROTOCOL.md" target="_blank"
+              rel="noopener">SERIAL_PROTOCOL.md</a>): send <code>PING</code>,
+            <code>STATS</code>, <code>WIFI_GET</code>, <code>WIFI_SET "ssid" "pass"</code>,
+            <code>WIFI_CLEAR</code>, <code>REBOOT</code>. Lines starting <code>OK</code>/<code>ERR</code>/
+            <code>EVENT</code> drive the status strip above.
+          </div>
+        </section>
+
+        <!-- ============ G. RUN IT ============ -->
+        <section id="run">
+          <h2>🌍 Run it</h2>
+          <p class="lead">Point DNS at the board's IP. You can do it per-device or, better, for the
+            whole home at the router.</p>
+
+          <h3>Whole-home (recommended)</h3>
+          <p>In your router's <b>LAN / DHCP</b> settings, set the <b>DNS server</b> to the board's IP.
+            On many routers this is "DHCP option 6" or a "Primary DNS" field under LAN/DHCP — <b>not</b>
+            the WAN/Internet DNS field (that only affects the router's own lookups).</p>
+          <div class="note">
+            <b>Don't use the WAN field.</b> Putting the board's LAN IP in the WAN/Internet DNS box is a
+            common mistake — it won't reach LAN devices. Use the LAN/DHCP DNS field.
+          </div>
+
+          <h3>Per-device</h3>
+          <div class="grid">
+            <div class="card">
+              <h3>macOS / iOS</h3>
+              <p>Wi-Fi → Details → <b>Configure DNS → Manual</b> → add the board's IP as the only
+                resolver.</p>
+            </div>
+            <div class="card">
+              <h3>Android</h3>
+              <p>Wi-Fi → long-press network → Modify → <b>IP settings: Static</b> → DNS&nbsp;1 = board IP.
+                (Private DNS must be Off.)</p>
+            </div>
+            <div class="card">
+              <h3>Windows</h3>
+              <p>Adapter → IPv4 properties → <b>Use the following DNS server</b> → board IP.</p>
+            </div>
+          </div>
+
+          <h3 style="margin-top:26px">If ads still appear, check these</h3>
+          <ul style="color:var(--muted)">
+            <li><b>Browser DoH</b> (Secure DNS) — Firefox is auto-disabled by the
+              <code>use-application-dns.net</code> canary; Chrome's must be turned off manually.
+            </li>
+            <li><b>Android Private DNS</b> — set to Off (it uses DoT/DoH and bypasses port 53).</li>
+            <li><b>IPv6 DNS</b> — disable RA/DHCPv6-provided DNS or point it at the board, or IPv6
+              clients resolve around it.</li>
+            <li><b>Client isolation / guest network</b> — AP-isolated devices can't reach the board;
+              use the main SSID.</li>
+            <li><b>Hardcoded resolvers</b> (Chromecast/IoT → 8.8.8.8) — add a router DNAT rule sending
+              outbound <code>:53</code> to the board.</li>
+          </ul>
+        </section>
+
+        <!-- ============ H. STATS ============ -->
+        <section id="stats">
+          <h2>📊 Stats &amp; live updates</h2>
+          <p class="lead">Every board runs a tiny LAN admin API on <code>:8080</code> — the same numbers
+            the serial <code>STATS</code> command returns, just over HTTP.</p>
+          <div class="table-scroll">
+            <table>
+              <tr>
+                <th>Endpoint</th>
+                <th>What it does</th>
+              </tr>
+              <tr>
+                <td><code>GET /stats</code></td>
+                <td>Live JSON counters: queries, blocked, forwarded, cached, heap, PSRAM, blocklist size.</td>
+              </tr>
+              <tr>
+                <td><code>POST /upload</code></td>
+                <td>Swap the blocklist over the air (needs the <code>X-Blocklist-Token</code> header).</td>
+              </tr>
+              <tr>
+                <td><code>GET /reset-wifi</code></td>
+                <td>Clear Wi-Fi creds and reboot into the setup hotspot.</td>
+              </tr>
+            </table>
+          </div>
+          <pre><code># live stats
 curl http://&lt;device-ip&gt;:8080/stats
 
 # update the blocklist without reflashing
 curl -X POST --data-binary @blocklist.bin \
      -H 'X-Blocklist-Token: &lt;your-token&gt;' \
      http://&lt;device-ip&gt;:8080/upload</code></pre>
-    </div>
-  </section>
+          <p style="color:var(--muted)">Prefer no HTTP? The serial console's <b>Get stats</b> button
+            sends <code>STATS</code> and fills the status strip with the same data.</p>
+        </section>
 
-  <!-- ============ FOOTER ============ -->
+        <!-- ============ I. REALITY ============ -->
+        <section id="reality">
+          <h2>🎯 The anti-adblocker reality</h2>
+          <p class="lead">A DNS sinkhole is powerful but not magic. Know its ceiling so you're not
+            surprised.</p>
+          <div class="grid">
+            <div class="card">
+              <h3>Case (a) — separate ad host</h3>
+              <p>Ads served from their own domain
+                (<code>doubleclick.net</code>). <b>Blocked cleanly.</b></p>
+            </div>
+            <div class="card">
+              <h3>Case (b) — third-party tracker</h3>
+              <p>Analytics/beacons on a distinct
+                host. <b>Blocked cleanly.</b></p>
+            </div>
+            <div class="card">
+              <h3>Case (c) — same-origin / first-party</h3>
+              <p>Ads served from the content
+                domain itself (YouTube, Twitch, Spotify). <b>DNS cannot block these</b> — the name is the
+                site you asked for.</p>
+            </div>
+          </div>
+          <div class="note">
+            <b>Stack it with a content blocker.</b> For case (c) and anti-adblock canaries, pair
+            ESP-Adblock with <a href="https://github.com/gorhill/uBlock" target="_blank" rel="noopener">uBlock
+              Origin</a>. DNS handles the network; uBlock handles the page.
+          </div>
+        </section>
+
+        <!-- ============ J. ARCHITECTURE ============ -->
+        <section id="arch">
+          <h2>🏗️ Architecture &amp; partition map</h2>
+          <p class="lead">One non-blocking <code>select()</code> loop: UDP:53 sink + forwarder, a TCP:53
+            relay, a LAN admin server, and the serial console — all on a single RISC-V core.</p>
+          <div class="table-scroll">
+            <table>
+              <tr>
+                <th>Name</th>
+                <th>Offset</th>
+                <th>Size</th>
+                <th>Purpose</th>
+              </tr>
+              <tr>
+                <td><code>nvs</code></td>
+                <td><code>0x9000</code></td>
+                <td>0x5000</td>
+                <td>Wi-Fi credentials + settings.</td>
+              </tr>
+              <tr>
+                <td><code>otadata</code></td>
+                <td><code>0xE000</code></td>
+                <td>0x2000</td>
+                <td>Boot slot selection.</td>
+              </tr>
+              <tr>
+                <td><code>app0</code></td>
+                <td><code>0x10000</code></td>
+                <td>0x200000</td>
+                <td>The firmware (2 MB).</td>
+              </tr>
+              <tr>
+                <td><code>blocks</code></td>
+                <td><code>0x210000</code></td>
+                <td>0x5F0000</td>
+                <td>Blocklist hashes, mmap'd at boot.</td>
+              </tr>
+            </table>
+          </div>
+          <ul style="color:var(--muted)">
+            <li><b>mmap blocklist</b> — ~778k sorted 64-bit FNV-1a hashes, binary-searched with zero heap.</li>
+            <li><b>PSRAM LRU cache</b> — 512 raw responses honoring the real TTL, off the internal SRAM.</li>
+            <li><b>ID rewriting</b> — every forwarded query gets a unique wire ID, restored on reply.</li>
+            <li><b>Watchdog + daily reboot</b> — a stuck loop resets; a 24 h fallback reboot keeps it fresh.</li>
+            <li><b>Flash-write safety</b> — blocklist uploads take the lookup mutex across
+              <code>munmap → erase → write → mmap</code>, so DNS never reads a half-written region.
+            </li>
+          </ul>
+        </section>
+
+        <!-- ============ K. SECURITY ============ -->
+        <section id="security">
+          <h2>🔐 Security notes</h2>
+          <p class="lead">Two things worth knowing about trust on this box.</p>
+          <div class="note info">
+            <b>The upload token.</b> <code>POST /upload</code> requires an <code>X-Blocklist-Token</code>
+            header set at build time. Keep it private; it's the only thing standing between your LAN and
+            a blocklist swap.
+          </div>
+          <div class="note ok">
+            <b>Why the setup form is plain HTTP.</b> The provisioning page runs on the board's own open
+            soft-AP — your phone is inches away, there's no internet path and no route to your LAN. Plain
+            HTTP there is fine. The LAN <code>/upload</code> is different (it's on your real network), so
+            it's token-gated.
+          </div>
+        </section>
+
+        <!-- ============ L. TROUBLESHOOTING ============ -->
+        <section id="trouble">
+          <h2>🧰 Troubleshooting</h2>
+          <div class="grid">
+            <div class="card">
+              <h3>Board not detected when flashing</h3>
+              <p>Use a <b>data</b> USB-C cable,
+                close any serial monitor (Arduino IDE, screen, minicom), and replug. A charge-only cable is
+                the usual culprit.</p>
+            </div>
+            <div class="card">
+              <h3>"Board offline after reflash"</h3>
+              <p><b>Normal.</b> M4/M5 forget baked
+                credentials on a fresh flash — reconfigure Wi-Fi via the console or the soft-AP.</p>
+            </div>
+            <div class="card">
+              <h3>IP collision</h3>
+              <p>If the board's static IP clashes with another
+                device (the classic <code>.55</code> saga), pick an address outside the DHCP pool and
+                re-send the static config.</p>
+            </div>
+            <div class="card">
+              <h3>Ads still appear</h3>
+              <p>Check DoH / Private DNS / IPv6 / client
+                isolation (see <a href="#run">Run it</a>), and remember case-(c) same-origin ads need
+                uBlock.</p>
+            </div>
+            <div class="card">
+              <h3>5 GHz-only SSID</h3>
+              <p>The board joins 2.4 GHz. If your SSID is
+                5 GHz-only, enable a 2.4 GHz network (or band-steering) and use that name.</p>
+            </div>
+            <div class="card">
+              <h3>Wrong gateway / mask</h3>
+              <p>Static config must match your subnet.
+                A wrong mask or gateway leaves the board unreachable — verify before saving.</p>
+            </div>
+            <div class="card">
+              <h3>Port busy</h3>
+              <p>"Failed to open port" means another program holds
+                it. Close the Arduino serial monitor and retry.</p>
+            </div>
+            <div class="card">
+              <h3>Recover a bricked-feeling board</h3>
+              <p>Hold <b>BOOT</b> while
+                resetting to force the bootloader/setup path, then reflash or reconfigure.</p>
+            </div>
+          </div>
+        </section>
+
+        <!-- ============ M. ABOUT / FAQ ============ -->
+        <section id="about">
+          <h2>🤝 Contributing, license &amp; FAQ</h2>
+          <div class="grid">
+            <div class="card">
+              <h3>Contributing</h3>
+              <p>PRs welcome. See
+                <a href="https://github.com/coconut-is-tasty/esp-adblock/blob/main/CONTRIBUTING.md" target="_blank"
+                  rel="noopener">CONTRIBUTING.md</a>. Pure-C modules stay free of Arduino
+                includes so they're host-testable.
+              </p>
+            </div>
+            <div class="card">
+              <h3>License</h3>
+              <p>MIT — see
+                <a href="https://github.com/coconut-is-tasty/esp-adblock/blob/main/LICENSE" target="_blank"
+                  rel="noopener">LICENSE</a>.
+              </p>
+            </div>
+            <div class="card">
+              <h3>Credits</h3>
+              <p>Built by <a href="https://github.com/coconut-is-tasty" target="_blank"
+                  rel="noopener">coconut-is-tasty</a>. Flashing powered by esptool-js.</p>
+            </div>
+          </div>
+          <h3 style="margin-top:24px">FAQ</h3>
+          <p><b>Do I need a Raspberry Pi?</b> No — a single $7 XIAO ESP32-C5.</p>
+          <p><b>Do I need to install anything?</b> No. Flash and configure from the browser over Web Serial.</p>
+          <p><b>Which browser?</b> Any browser that supports Web Serial (feature-detected here — we don't
+            gate on a specific name). Without it, use the manual <code>esptool</code> command.</p>
+          <p><b>Does it block YouTube ads?</b> Not on its own — those are case (c) same-origin. Stack it
+            with uBlock Origin.</p>
+        </section>
+
+      </main>
+    </div>
+  </div>
+
   <footer>
     <div class="wrap">
-      <a href="https://github.com/coconut-is-tasty/esp-adblock" target="_blank" rel="noopener">GitHub Repo</a>·
-      <a href="https://github.com/coconut-is-tasty/esp-adblock/blob/main/LICENSE" target="_blank" rel="noopener">LICENSE
-        (MIT)</a>·
-      <a href="https://github.com/coconut-is-tasty/esp-adblock/blob/main/CONTRIBUTING.md" target="_blank"
-        rel="noopener">Contributing</a>
-      <p style="margin-top:14px">Built by <a href="https://github.com/coconut-is-tasty" target="_blank"
-          rel="noopener">coconut-is-tasty</a> · MIT licensed</p>
+      <div class="links">
+        <a href="https://github.com/coconut-is-tasty/esp-adblock" target="_blank" rel="noopener">GitHub Repo</a>
+        <a href="https://github.com/coconut-is-tasty/esp-adblock/blob/main/LICENSE" target="_blank"
+          rel="noopener">License (MIT)</a>
+        <a href="https://github.com/coconut-is-tasty/esp-adblock/blob/main/CONTRIBUTING.md" target="_blank"
+          rel="noopener">Contributing</a>
+        <a href="https://github.com/coconut-is-tasty/esp-adblock/blob/main/docs/SERIAL_PROTOCOL.md" target="_blank"
+          rel="noopener">Serial protocol</a>
+      </div>
+      <div>Built by <a href="https://github.com/coconut-is-tasty" target="_blank" rel="noopener">coconut-is-tasty</a> ·
+        MIT licensed
+      </div>
     </div>
   </footer>
 
-  <!-- esptool-js: ES module bundle (deps + esp32c5 flasher stub inlined). Pinned. -->
+  <!-- esptool-js ES module bundle (espressif). Pinned version to match the repo. -->
   <script type="module">
     import { ESPLoader, Transport } from "https://unpkg.com/esptool-js@0.7.1/bundle.js";
 
-    (function () {
-      "use strict";
-      const btn = document.getElementById("flashBtn");
-      const statusEl = document.getElementById("status");
-      const logEl = document.getElementById("log");
-      const progress = document.getElementById("progress");
-      const bar = document.getElementById("bar");
-      const hint = document.getElementById("fallbackHint");
+    /* ------------------------------------------------------------------ *
+     * Shared serial state. ONE navigator.serial port is used by both the
+     * flasher and the console, so a flash can hand the port to the console.
+     * ------------------------------------------------------------------ */
+    const S = {
+      port: null,          // SerialPort
+      reader: null,        // ReadableStreamDefaultReader
+      writer: null,        // WritableStreamDefaultWriter
+      reading: false,
+      connected: false,    // console connected to running firmware
+      flashing: false,
+      manifest: null,
+    };
 
-      // Manifest path is same-origin (GitHub Pages serves docs/ at the site root).
-      const MANIFEST = "flash-manifest.json";
-      // Base directory for the files listed in the manifest (paths are relative to docs/).
-      const BASE = "";
+    const $ = (id) => document.getElementById(id);
+    const hasSerial = ("serial" in navigator);
 
-      function log(line, cls) {
-        logEl.style.display = "block";
-        const span = document.createElement("span");
-        if (cls) span.className = cls;
-        span.textContent = line + "\n";
-        logEl.appendChild(span);
-        logEl.scrollTop = logEl.scrollHeight;
+    /* ---------- feature-detect gating (no browser-name shaming) ---------- */
+    function applySerialSupport() {
+      const fb = $("serialFallback");
+      if (!hasSerial) {
+        $("flashBtn").disabled = true;
+        $("connBtn").disabled = true;
+        fb.style.display = "block";
+        fb.innerHTML =
+          "This browser doesn't expose the <b>Web Serial</b> API, so in-page flashing/console " +
+          "is unavailable. Use the <b>terminal command</b> below (it does the same thing), or open " +
+          "this page in a browser that supports Web Serial.";
+      } else {
+        fb.style.display = "none";
       }
-      function setStatus(t) { statusEl.textContent = t; }
-      function setProgress(p) {
-        progress.style.display = "block";
-        bar.style.width = Math.max(0, Math.min(100, p)) + "%";
+    }
+    applySerialSupport();
+
+    function logTo(el, text, cls) {
+      el.style.display = "block";
+      const line = document.createElement("div");
+      if (cls) line.className = cls;
+      line.textContent = text;
+      el.appendChild(line);
+      el.scrollTop = el.scrollHeight;
+    }
+
+    /* ================================================================== *
+     * FLASHER
+     * ================================================================== */
+    const flashLog = $("flashLog"), flashBar = $("flashBar"), flashProg = $("flashProgress");
+    const flashStatus = $("flashStatus");
+
+    async function fetchManifest() {
+      const res = await fetch("flash-manifest.json", { cache: "no-store" });
+      if (!res.ok) throw new Error("manifest HTTP " + res.status);
+      return res.json();
+    }
+
+    async function flash() {
+      if (!hasSerial || S.flashing) return;
+      const btn = $("flashBtn");
+      btn.disabled = true; S.flashing = true;
+      flashLog.textContent = "";
+      flashProg.style.display = "none"; flashBar.style.width = "0%";
+      flashStatus.textContent = "Preparing…";
+
+      try {
+        if (!S.manifest) S.manifest = await fetchManifest();
+        const files = S.manifest.flash_files;
+        logTo(flashLog, "chip=" + S.manifest.chip + " · " + files.length + " regions", "sys");
+
+        // Load all images first (fail fast before touching the device).
+        const images = [];
+        for (const f of files) {
+          flashStatus.textContent = "Loading " + f.file + "…";
+          const r = await fetch(f.file, { cache: "no-store" });
+          if (!r.ok) throw new Error("HTTP " + r.status + " for " + f.file);
+          const data = new Uint8Array(await r.arrayBuffer());
+          images.push({ data, address: parseInt(f.offset, 16) });
+          logTo(flashLog, "  " + f.file + " @ " + f.offset + " (" + data.length + " B)", "ok");
+        }
+
+        // Reuse an already-selected port, else prompt.
+        let port = S.port;
+        if (!port) {
+          flashStatus.textContent = "Choose your board's port…";
+          port = await navigator.serial.requestPort();
+          S.port = port;
+        }
+        updatePortChip();
+
+        const transport = new Transport(port, true);
+        const esploader = new ESPLoader({
+          transport, baudrate: 460800, debugLogging: false,
+          terminal: { clean() { }, writeLine(d) { if (d) logTo(flashLog, d, "sys"); }, write(d) { if (d && d.trim() && d !== "\n") logTo(flashLog, d, "sys"); } },
+        });
+
+        flashStatus.textContent = "Connecting…";
+        const chip = await esploader.main();
+        logTo(flashLog, "detected: " + chip, "ok");
+
+        flashStatus.textContent = "Writing flash — do not unplug…";
+        flashProg.style.display = "block";
+        await esploader.writeFlash({
+          fileArray: images, flashMode: "keep", flashFreq: "keep", flashSize: "keep",
+          eraseAll: false, compress: true,
+          reportProgress: (i, written, total) => {
+            const pct = total ? (written / total) * 100 : 0;
+            flashBar.style.width = Math.max(0, Math.min(100, pct)) + "%";
+            flashStatus.textContent = "Region " + (i + 1) + "/" + images.length + " — " + pct.toFixed(0) + "%";
+          },
+        });
+        flashBar.style.width = "100%";
+        logTo(flashLog, "flash written + verified", "ok");
+
+        flashStatus.textContent = "Resetting board…";
+        await esploader.after("hard_reset");
+        try { await transport.disconnect(); } catch (e) { }
+
+        // The board hard-reset into the M5 app; hand the port to the console.
+        S.port = port;
+        flashStatus.textContent = "✅ Flashed! Open the Serial Console to configure Wi-Fi.";
+        const hint = $("flashHint");
+        hint.classList.add("ok");
+        hint.innerHTML = "✅ Flashed. The board reset into the app — " +
+          '<a href="#console">open the Serial Console</a> to set up Wi-Fi now (it reuses this port).';
+      } catch (err) {
+        console.error(err);
+        logTo(flashLog, "ERROR: " + (err && err.message ? err.message : String(err)), "err");
+        flashStatus.textContent = "Flash failed.";
+      } finally {
+        btn.disabled = false; S.flashing = false;
       }
+    }
 
-      function serialSupported() {
-        return "serial" in navigator;
+    $("flashBtn").addEventListener("click", flash);
+
+    /* ================================================================== *
+     * CONSOLE
+     * ================================================================== */
+    const conLog = $("conLog"), portChip = $("portChip"), connBtn = $("connBtn");
+    const stLink = $("stLink"), stIp = $("stIp"), stBlocked = $("stBlocked"), stQueries = $("stQueries");
+
+    let autoscroll = true;
+    conLog.addEventListener("scroll", () => {
+      const atBottom = conLog.scrollHeight - conLog.scrollTop - conLog.clientHeight < 24;
+      autoscroll = atBottom;
+    });
+    // Re-enable autoscroll when we append only if it was at the bottom.
+    const origLog = logTo;
+    function conAppend(text, cls) {
+      const stick = autoscroll;
+      origLog(conLog, text, cls);
+      if (stick) conLog.scrollTop = conLog.scrollHeight;
+    }
+
+    function updatePortChip() {
+      if (S.port) {
+        const info = S.port.getInfo ? S.port.getInfo() : {};
+        const id = [info.usbVendorId, info.usbProductId].filter(x => x != null)
+          .map(x => "0x" + x.toString(16)).join(":") || "usb-serial";
+        portChip.textContent = (S.connected ? "● " : "○ ") + id;
+        portChip.classList.toggle("live", S.connected);
+      } else {
+        portChip.textContent = "no port";
+        portChip.classList.remove("live");
       }
+    }
 
-      async function loadImage(path) {
-        const res = await fetch(BASE + path, { cache: "no-store" });
-        if (!res.ok) throw new Error("HTTP " + res.status + " for " + path);
-        const buf = new Uint8Array(await res.arrayBuffer());
-        if (buf.length === 0) throw new Error("empty file: " + path);
-        return buf;
-      }
-
-      async function doFlash() {
-        btn.disabled = true;
-        progress.style.display = "none";
-        bar.style.width = "0%";
-        logEl.textContent = "";
-
+    async function connectConsole() {
+      if (!hasSerial || S.connected) return;
+      try {
+        if (!S.port) { S.port = await navigator.serial.requestPort(); }
+        // Ensure the port is open (flasher may have left it closed after reset).
         try {
-          if (!serialSupported()) {
-            hint.innerHTML = 'Your browser has no <b>Web Serial</b>. Use desktop ' +
-              '<b>Chrome/Edge/Brave</b> (or Chrome on Android via OTG).';
-            setStatus("Unsupported browser.");
-            btn.disabled = false;
-            return;
-          }
+          if (!S.port.readable && !S.port.writable) await S.port.open({ baudRate: 115200 });
+        } catch (e) {
+          // If already open, ignore.
+        }
+        if (!S.port.readable) await S.port.open({ baudRate: 115200 });
+        S.reader = S.port.readable.getReader();
+        S.writer = S.port.writable.getWriter();
+        S.connected = true; S.reading = true;
+        connBtn.textContent = "🔌 Disconnect";
+        connBtn.classList.remove("ghost");
+        updatePortChip();
+        conAppend("[console] connected at 115200", "sys");
+        pumpReader();
+        // Greet with a PING to prove the link.
+        setTimeout(() => sendCommand("PING"), 150);
+      } catch (err) {
+        console.error(err);
+        conAppend("[console] connect failed: " + (err && err.message ? err.message : String(err)), "err");
+      }
+    }
 
-          // 1. Load manifest + all images up front (fail fast before touching the device).
-          setStatus("Loading firmware…");
-          const manifest = await (await fetch(MANIFEST, { cache: "no-store" })).json();
-          if (!manifest.flash_files || !manifest.flash_files.length) {
-            throw new Error("manifest has no flash_files");
-          }
-          log("manifest chip=" + (manifest.chip || "?") + ", " +
-            manifest.flash_files.length + " regions");
-
-          const fileArray = [];
-          for (const f of manifest.flash_files) {
-            log("fetch " + f.file + " (" + f.offset + ")");
-            const data = await loadImage(f.file);
-            fileArray.push({ data: data, address: parseInt(f.offset, 16) });
-            log("  " + data.length + " bytes", "ok");
-          }
-
-          // 2. Ask for the serial port.
-          setStatus("Select your device in the browser dialog…");
-          log("requesting serial port…");
-          const port = await navigator.serial.requestPort();
-
-          // 3. Connect.
-          const transport = new Transport(port, true);
-          const terminal = {
-            clean() { },
-            writeLine(d) { log(d); },
-            write(d) { if (d && d !== "\n") log(d); },
-          };
-          const esploader = new ESPLoader({
-            transport: transport,
-            baudrate: 460800,
-            terminal: terminal,
-            debugLogging: false,
-          });
-
-          setStatus("Connecting to the chip…");
-          const chip = await esploader.main();
-          log("detected chip: " + chip, "ok");
-
-          // 4. Write flash. Use "keep" so we never clobber the detected flash params.
-          setStatus("Flashing… do not unplug");
-          setProgress(0);
-          await esploader.writeFlash({
-            fileArray: fileArray,
-            flashMode: "keep",
-            flashFreq: "keep",
-            flashSize: "keep",
-            eraseAll: false,
-            compress: true,
-            reportProgress: (idx, written, total) => {
-              const pct = total ? (written / total) * 100 : 0;
-              setProgress(pct);
-              setStatus("Flashing region " + (idx + 1) + "/" + fileArray.length +
-                " — " + pct.toFixed(1) + "%");
-            },
-          });
-          setProgress(100);
-          log("flash written + verified", "ok");
-
-          // 5. Reset + release.
-          setStatus("Done! Rebooting the device…");
-          await esploader.after("hard_reset");
-          try { await transport.disconnect(); } catch (e) { }
-
-          setStatus("✅ Flash complete — power-cycle, then join the 'esp-adblock-setup' hotspot.");
-          log("SUCCESS — see the 'After flashing' steps below.", "ok");
-          hint.innerHTML = "Flashed! Now follow the <a href='#setup'>Wi-Fi setup steps</a> below.";
-        } catch (err) {
-          console.error(err);
-          log("ERROR: " + (err && err.message ? err.message : String(err)), "err");
-          setStatus("Flash failed: " + (err && err.message ? err.message : String(err)));
-          hint.innerHTML = "If it failed: use <b>Chrome/Edge</b>, close any serial monitor, " +
-            "replug the board, and try again.";
-        } finally {
-          btn.disabled = false;
+    async function pumpReader() {
+      const dec = new TextDecoder();
+      let buf = "";
+      while (S.reading && S.reader) {
+        let chunk;
+        try { chunk = await S.reader.read(); } catch (e) { break; }
+        if (chunk.done) break;
+        buf += dec.decode(chunk.value, { stream: true });
+        let idx;
+        while ((idx = buf.indexOf("\n")) >= 0) {
+          let line = buf.slice(0, idx); buf = buf.slice(idx + 1);
+          if (line.endsWith("\r")) line = line.slice(0, -1);
+          handleLine(line);
         }
       }
+    }
 
-      btn.addEventListener("click", doFlash);
-      if (!serialSupported()) {
-        hint.innerHTML = '⚠️ This browser lacks <b>Web Serial</b>. Open this page in desktop ' +
-          '<b>Chrome, Edge or Brave</b> to flash.';
+    async function disconnectConsole() {
+      S.reading = false; S.connected = false;
+      try { if (S.reader) await S.reader.cancel(); } catch (e) { }
+      try { if (S.reader) S.reader.releaseLock(); } catch (e) { }
+      try { if (S.writer) S.writer.releaseLock(); } catch (e) { }
+      try { if (S.port) await S.port.close(); } catch (e) { }
+      S.reader = null; S.writer = null;
+      connBtn.textContent = "🔌 Connect";
+      connBtn.classList.add("ghost");
+      updatePortChip();
+      conAppend("[console] disconnected", "sys");
+    }
+
+    connBtn.addEventListener("click", () => { S.connected ? disconnectConsole() : connectConsole(); });
+    $("clearBtn").addEventListener("click", () => { conLog.textContent = ""; });
+
+    /* ---- line handling + parsing (matches SERIAL_PROTOCOL.md) ---- */
+    function handleLine(line) {
+      if (line === "") return;
+      let cls = "";
+      if (line.startsWith("OK ")) cls = "ok";
+      else if (line.startsWith("ERR")) cls = "err";
+      else if (line.startsWith("EVENT ")) cls = "ev";
+      else if (line.startsWith("[")) cls = "sys";
+      conAppend(line, cls);
+
+      if (line.startsWith("EVENT ")) parseEvent(line.slice(6).trim());
+      else if (line.startsWith("OK ")) parseOk(line.slice(3).trim());
+      else if (line.startsWith("ERR")) { /* could flash the strip red; kept in log */ }
+    }
+
+    function parseEvent(rest) {
+      if (rest.startsWith("wifi_connected")) {
+        const m = /ip=(\S+)/.exec(rest);
+        setLink(true, m ? m[1] : "?");
+      } else if (rest.startsWith("wifi_failed")) {
+        setLink(false, "—");
+      } else if (rest.startsWith("prov_done")) {
+        const m = /ip=(\S+)/.exec(rest);
+        setLink(true, m ? m[1] : "?");
       }
-    })();
+    }
+
+    function parseOk(rest) {
+      if (rest === "pong") return;
+      // STATS: many key=value pairs
+      if (rest.includes("queries=")) {
+        const kv = Object.fromEntries(rest.split(/\s+/).filter(s => s.includes("=")).map(s => {
+          const i = s.indexOf("="); return [s.slice(0, i), s.slice(i + 1)];
+        }));
+        if (kv.blocked != null) stBlocked.textContent = Number(kv.blocked).toLocaleString();
+        if (kv.queries != null) stQueries.textContent = Number(kv.queries).toLocaleString();
+      }
+      // WIFI_GET: ssid="..." mode=... ip=...
+      const ipm = / mode=\S+ ip=(\S+)/.exec(rest);
+      if (ipm && ipm[1] !== "0.0.0.0") setLink(true, ipm[1]);
+      if (rest === "none") { setLink(false, "—"); stBlocked.textContent = "—"; stQueries.textContent = "—"; }
+    }
+
+    function setLink(up, ip) {
+      stLink.textContent = up ? "connected" : "offline";
+      stLink.className = "v " + (up ? "ok" : "off");
+      stIp.textContent = up ? ip : "—";
+      stIp.className = "v " + (up ? "ok" : "off");
+    }
+
+    /* ---- sending ---- */
+    async function sendCommand(cmd) {
+      if (!S.connected || !S.writer) { conAppend("[console] not connected", "err"); return; }
+      try {
+        conAppend("» " + cmd, "cmd");
+        await S.writer.write(new TextEncoder().encode(cmd + "\n"));
+      } catch (err) {
+        conAppend("[console] write failed: " + (err && err.message ? err.message : String(err)), "err");
+      }
+    }
+
+    // Raw input
+    $("rawForm").addEventListener("submit", (e) => {
+      e.preventDefault();
+      const inp = $("rawInput");
+      const v = inp.value.trim();
+      if (v) { sendCommand(v); inp.value = ""; }
+    });
+
+    // Quick buttons carrying data-cmd
+    document.querySelectorAll("[data-cmd]").forEach(b => {
+      b.addEventListener("click", () => sendCommand(b.getAttribute("data-cmd")));
+    });
+
+    $("wifiGetBtn").addEventListener("click", () => sendCommand("WIFI_GET"));
+
+    // Set Wi-Fi form
+    const wifiForm = $("wifiForm");
+    $("wifiSetToggle").addEventListener("click", () => wifiForm.classList.toggle("open"));
+    $("wStatic").addEventListener("change", (e) => {
+      $("staticOpts").classList.toggle("open", e.target.checked);
+    });
+
+    // Quoting/escape helper per spec: backslash + double-quote only.
+    function q(s) { return '"' + String(s).replace(/\\/g, "\\\\").replace(/"/g, '\\"') + '"'; }
+
+    wifiForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const ssid = $("wSsid").value, pass = $("wPass").value;
+      const useStatic = $("wStatic").checked;
+      const ws = $("wifiStatus");
+      let cmd;
+      if (useStatic) {
+        const ip = $("wIp").value.trim(), gw = $("wGw").value.trim(), mask = $("wMask").value.trim();
+        if (!ip || !gw || !mask) { ws.textContent = "Fill IP, gateway and mask."; return; }
+        cmd = "WIFI_SET_STATIC " + q(ssid) + " " + q(pass) + " " + ip + " " + gw + " " + mask;
+      } else {
+        cmd = "WIFI_SET " + q(ssid) + " " + q(pass);
+      }
+      ws.textContent = "Sending…";
+      await sendCommand(cmd);
+      setTimeout(() => { ws.textContent = "Sent — watch for wifi_connected below."; }, 400);
+    });
+
+    // Periodic STATS poll while connected.
+    setInterval(() => { if (S.connected) sendCommand("STATS"); }, 2000);
+
+    /* ================================================================== *
+     * Copy buttons on every <pre>
+     * ================================================================== */
+    document.querySelectorAll("pre").forEach(pre => {
+      if (pre.id === "flashLog" || pre.id === "conLog") return; // live logs
+      const btn = document.createElement("button");
+      btn.className = "copy"; btn.type = "button"; btn.textContent = "Copy";
+      btn.addEventListener("click", async () => {
+        const code = pre.querySelector("code");
+        const text = (code ? code.innerText : pre.innerText).trim();
+        try { await navigator.clipboard.writeText(text); btn.textContent = "Copied"; btn.classList.add("done"); }
+        catch (e) { btn.textContent = "Failed"; }
+        setTimeout(() => { btn.textContent = "Copy"; btn.classList.remove("done"); }, 1400);
+      });
+      pre.appendChild(btn);
+    });
+
+    /* ================================================================== *
+     * Scroll-spy for TOC + nav
+     * ================================================================== */
+    const spyLinks = [...document.querySelectorAll(".toc a, .navlinks a")];
+    const sections = [...document.querySelectorAll("section[id]")];
+    const obs = new IntersectionObserver((entries) => {
+      entries.forEach(en => {
+        if (en.isIntersecting) {
+          spyLinks.forEach(a => a.classList.toggle("active", a.getAttribute("href") === "#" + en.target.id));
+        }
+      });
+    }, { rootMargin: "-45% 0px -50% 0px" });
+    sections.forEach(s => obs.observe(s));
   </script>
 </body>
 
