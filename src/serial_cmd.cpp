@@ -1,0 +1,244 @@
+/* serial_cmd.cpp - non-blocking USB-serial command handling. */
+#include "serial_cmd.h"
+
+#include <Arduino.h>
+#include <esp_heap_caps.h>
+
+#include "blocklist_store.h"
+#include "dns_server.h"
+#include "serial_proto.h"
+#include "tcp_relay.h"
+#include "wifi_creds.h"
+
+#include <string.h>
+
+/* Line assembly: bounded, never grows. A command line is at most a few hundred
+ * bytes; anything longer is discarded up to the next newline. */
+#define LINE_MAX 320
+static char s_line[LINE_MAX];
+static size_t s_line_len = 0;
+static bool s_line_overflow = false;
+
+static volatile bool s_reconnect_req = false;
+
+void serial_cmd_init(void) {
+    s_line_len = 0;
+    s_line_overflow = false;
+    s_reconnect_req = false;
+}
+
+void serial_emit_event(const char *text) {
+    if (!text) return;
+    Serial.print("EVENT ");
+    Serial.println(text);
+}
+
+bool serial_take_reconnect_request(void) {
+    if (s_reconnect_req) {
+        s_reconnect_req = false;
+        return true;
+    }
+    return false;
+}
+
+/* ---- response helpers ---- */
+static void resp_ok(const char *tail) {
+    if (tail && *tail)
+        Serial.printf("OK %s\n", tail);
+    else
+        Serial.println("OK");
+}
+static void resp_err(const char *tail) {
+    Serial.printf("ERR %s\n", tail ? tail : "bad_args");
+}
+
+static void format_ip(const uint8_t a[4], char *out, size_t cap) {
+    snprintf(out, cap, "%u.%u.%u.%u", a[0], a[1], a[2], a[3]);
+}
+
+static bool parse_ip(const char *s, uint8_t out[4]) {
+    if (!sp_valid_ipv4(s)) return false;
+    unsigned a, b, c, d;
+    if (sscanf(s, "%u.%u.%u.%u", &a, &b, &c, &d) != 4) return false;
+    out[0] = (uint8_t)a; out[1] = (uint8_t)b; out[2] = (uint8_t)c; out[3] = (uint8_t)d;
+    return true;
+}
+
+/* ---- command handlers ---- */
+static void cmd_ping(void) { resp_ok("pong"); }
+
+static void cmd_stats(void) {
+    dns_stats s;
+    dns_server_stats(&s);
+    char bl[16], heap[16], ps[16], up[16], tcp[8];
+    snprintf(bl, sizeof(bl), "%u", (unsigned)blocklist_store_count());
+    snprintf(heap, sizeof(heap), "%u", (unsigned)ESP.getFreeHeap());
+    snprintf(ps, sizeof(ps), "%u", (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
+    snprintf(up, sizeof(up), "%u", (unsigned)millis());
+    snprintf(tcp, sizeof(tcp), "%d", tcp_relay_active());
+    char q[16], b[16], f[16], fo[16], c[16], e[16];
+    snprintf(q, sizeof(q), "%u", (unsigned)s.queries);
+    snprintf(b, sizeof(b), "%u", (unsigned)s.blocked);
+    snprintf(f, sizeof(f), "%u", (unsigned)s.forwarded);
+    snprintf(fo, sizeof(fo), "%u", (unsigned)s.forwarded_ok);
+    snprintf(c, sizeof(c), "%u", (unsigned)s.cached);
+    snprintf(e, sizeof(e), "%u", (unsigned)s.errors);
+
+    const char *kv[][2] = {
+        {"queries", q}, {"blocked", b}, {"forwarded", f},
+        {"forwarded_ok", fo}, {"cached", c}, {"errors", e},
+        {"tcp", tcp}, {"blocklist", bl}, {"heap_free", heap},
+        {"psram_free", ps}, {"uptime_ms", up},
+    };
+    char out[256];
+    if (proto_format_resp(out, sizeof(out), "OK", kv, sizeof(kv) / sizeof(kv[0])))
+        Serial.println(out);
+    else
+        resp_err("stats_format");
+}
+
+static void cmd_wifi_get(void) {
+    wifi_creds c;
+    if (!wifi_creds_load(&c)) {
+        resp_ok("none");
+        return;
+    }
+    char qssid[2 * WIFI_CREDS_MAX_SSID + 4];
+    if (!sp_quote(qssid, sizeof(qssid), c.ssid)) {
+        resp_err("ssid_format");
+        return;
+    }
+    char ip[20] = "0.0.0.0", gw[20] = "0.0.0.0", mask[20] = "0.0.0.0";
+    if (c.use_static) {
+        format_ip(c.ip, ip, sizeof(ip));
+        format_ip(c.gw, gw, sizeof(gw));
+        format_ip(c.mask, mask, sizeof(mask));
+    }
+    const char *kv[][2] = {
+        {"ssid", qssid},
+        {"mode", c.use_static ? "static" : "dhcp"},
+        {"ip", ip}, {"gw", gw}, {"mask", mask},
+    };
+    char out[200];
+    if (proto_format_resp(out, sizeof(out), "OK", kv, sizeof(kv) / sizeof(kv[0])))
+        Serial.println(out);
+    else
+        resp_err("wifi_get_format");
+}
+
+static void cmd_wifi_set(const sp_line *l) {
+    /* WIFI_SET "<ssid>" "<pass>" */
+    if (l->argc != 2) { resp_err("need 2 args: ssid pass"); return; }
+    if (l->args[0][0] == '\0' || strlen(l->args[0]) > WIFI_CREDS_MAX_SSID) {
+        resp_err("ssid_length"); return;
+    }
+    if (strlen(l->args[1]) > WIFI_CREDS_MAX_PASS) { resp_err("pass_length"); return; }
+
+    wifi_creds c;
+    memset(&c, 0, sizeof(c));
+    strncpy(c.ssid, l->args[0], WIFI_CREDS_MAX_SSID);
+    strncpy(c.pass, l->args[1], WIFI_CREDS_MAX_PASS);
+    c.use_static = false;
+    if (!wifi_creds_save(&c)) { resp_err("nvs_write"); return; }
+    s_reconnect_req = true;
+    resp_ok("saved");
+}
+
+static void cmd_wifi_set_static(const sp_line *l) {
+    /* WIFI_SET_STATIC "<ssid>" "<pass>" <ip> <gw> <mask> */
+    if (l->argc != 5) { resp_err("need 5 args: ssid pass ip gw mask"); return; }
+    if (l->args[0][0] == '\0' || strlen(l->args[0]) > WIFI_CREDS_MAX_SSID) {
+        resp_err("ssid_length"); return;
+    }
+    if (strlen(l->args[1]) > WIFI_CREDS_MAX_PASS) { resp_err("pass_length"); return; }
+
+    uint8_t ip[4], gw[4], mask[4];
+    if (!parse_ip(l->args[2], ip)) { resp_err("bad_ip"); return; }
+    if (!parse_ip(l->args[3], gw)) { resp_err("bad_gw"); return; }
+    if (!parse_ip(l->args[4], mask)) { resp_err("bad_mask"); return; }
+
+    wifi_creds c;
+    memset(&c, 0, sizeof(c));
+    strncpy(c.ssid, l->args[0], WIFI_CREDS_MAX_SSID);
+    strncpy(c.pass, l->args[1], WIFI_CREDS_MAX_PASS);
+    c.use_static = true;
+    memcpy(c.ip, ip, 4);
+    memcpy(c.gw, gw, 4);
+    memcpy(c.mask, mask, 4);
+    if (!wifi_creds_save(&c)) { resp_err("nvs_write"); return; }
+    s_reconnect_req = true;
+    resp_ok("saved");
+}
+
+static void cmd_wifi_clear(void) {
+    if (!wifi_creds_clear()) { resp_err("nvs_write"); return; }
+    /* Do NOT reboot: the console may immediately send a new WIFI_SET. */
+    resp_ok("cleared");
+}
+
+static void cmd_reboot(void) {
+    resp_ok("rebooting");
+    Serial.flush();
+    delay(50); /* let the OK line drain; this is a terminal command */
+    ESP.restart();
+}
+
+/* Dispatch a fully parsed line. */
+static void dispatch(const sp_line *l) {
+    switch (l->id) {
+    case SP_CMD_PING: cmd_ping(); break;
+    case SP_CMD_STATS: cmd_stats(); break;
+    case SP_CMD_WIFI_GET: cmd_wifi_get(); break;
+    case SP_CMD_WIFI_SET: cmd_wifi_set(l); break;
+    case SP_CMD_WIFI_SET_STATIC: cmd_wifi_set_static(l); break;
+    case SP_CMD_WIFI_CLEAR: cmd_wifi_clear(); break;
+    case SP_CMD_REBOOT: cmd_reboot(); break;
+    default:
+        Serial.printf("ERR unknown_cmd %s\n", l->verb[0] ? l->verb : "?");
+        break;
+    }
+}
+
+/* Process one complete line (already stripped of CR/LF). */
+static void handle_line(const char *line, size_t len) {
+    sp_line l;
+    sp_result r = proto_parse(line, len, &l);
+    if (r == SP_ERR_EMPTY) return; /* blank line: ignore silently */
+    if (r != SP_OK) {
+        Serial.printf("ERR bad_args parse_%d\n", (int)r);
+        return;
+    }
+    dispatch(&l);
+}
+
+void serial_cmd_poll(void) {
+    /* Drain everything available without blocking. */
+    while (Serial.available() > 0) {
+        int ci = Serial.read();
+        if (ci < 0) break;
+        char ch = (char)ci;
+
+        if (ch == '\n' || ch == '\r') {
+            if (s_line_overflow) {
+                /* Drop the over-long line, report once. */
+                s_line_overflow = false;
+                s_line_len = 0;
+                Serial.println("ERR bad_args line_too_long");
+                continue;
+            }
+            if (s_line_len == 0) continue; /* empty line */
+            s_line[s_line_len] = '\0';
+            handle_line(s_line, s_line_len);
+            s_line_len = 0;
+            continue;
+        }
+
+        if (s_line_overflow) continue; /* discarding until newline */
+        if (s_line_len + 1 >= LINE_MAX) {
+            s_line_overflow = true;
+            s_line_len = 0;
+            continue;
+        }
+        s_line[s_line_len++] = ch;
+    }
+}

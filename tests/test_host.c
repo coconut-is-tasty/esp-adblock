@@ -8,6 +8,7 @@
 #include "../src/dns_parser.h"
 #include "../src/flash_upload.h"
 #include "../src/hash.h"
+#include "../src/serial_proto.h"
 
 static int g_fail = 0;
 #define CHECK(cond)                                                            \
@@ -264,6 +265,68 @@ static void test_flash_upload(void) {
   CHECK(fu_token_eq("sec", 3, "secret", 6) == 0);
 }
 
+static void test_serial_proto(void) {
+  sp_line l;
+  /* 1. PING */
+  CHECK(proto_parse("PING", 4, &l) == SP_OK);
+  CHECK(l.id == SP_CMD_PING && l.argc == 0);
+
+  /* 2. quoted ssid with spaces */
+  CHECK(proto_parse("WIFI_SET \"My Home Net\" \"pw 123\"",
+                    strlen("WIFI_SET \"My Home Net\" \"pw 123\""), &l) == SP_OK);
+  CHECK(l.id == SP_CMD_WIFI_SET && l.argc == 2);
+  CHECK(strcmp(l.args[0], "My Home Net") == 0);
+  CHECK(strcmp(l.args[1], "pw 123") == 0);
+
+  /* 3. escaped quotes and backslashes */
+  const char *esc = "WIFI_SET \"a\\\"b\" \"c\\\\d\""; /* WIFI_SET "a\"b" "c\\d" */
+  CHECK(proto_parse(esc, strlen(esc), &l) == SP_OK);
+  CHECK(strcmp(l.args[0], "a\"b") == 0);
+  CHECK(strcmp(l.args[1], "c\\d") == 0);
+
+  /* 4. bad quoting: unterminated */
+  CHECK(proto_parse("WIFI_SET \"abc", 13, &l) == SP_ERR_UNTERMINATED_QUOTE);
+  /* bad escape */
+  CHECK(proto_parse("PING \"a\\n\"", 10, &l) == SP_ERR_BAD_ESCAPE);
+  /* quote inside bare token */
+  CHECK(proto_parse("PING ab\"cd\"", 10, &l) == SP_ERR_UNEXPECTED_QUOTE);
+
+  /* 5. unknown verb (parses OK, id UNKNOWN, verb preserved) */
+  CHECK(proto_parse("BOGUS 1 2", 9, &l) == SP_OK);
+  CHECK(l.id == SP_CMD_UNKNOWN);
+  CHECK(strcmp(l.verb, "BOGUS") == 0);
+
+  /* empty / whitespace */
+  CHECK(proto_parse("", 0, &l) == SP_ERR_EMPTY);
+  CHECK(proto_parse("   \t ", 5, &l) == SP_ERR_EMPTY);
+
+  /* 6. dotted-quad validation */
+  CHECK(sp_valid_ipv4("192.168.1.53") == 1);
+  CHECK(sp_valid_ipv4("0.0.0.0") == 1);
+  CHECK(sp_valid_ipv4("255.255.255.255") == 1);
+  CHECK(sp_valid_ipv4("256.1.1.1") == 0);
+  CHECK(sp_valid_ipv4("1.2.3") == 0);
+  CHECK(sp_valid_ipv4("1.2.3.4.5") == 0);
+  CHECK(sp_valid_ipv4("1.2.3.") == 0);
+  CHECK(sp_valid_ipv4("a.b.c.d") == 0);
+  CHECK(sp_valid_ipv4("1.2.3.400") == 0);
+  CHECK(sp_valid_ipv4("") == 0);
+
+  /* 7. format + quote round-trip */
+  char q[64];
+  CHECK(sp_quote(q, sizeof(q), "My \"net\"\\") > 0);
+  char cmd[128];
+  snprintf(cmd, sizeof(cmd), "WIFI_SET %s \"p\"", q);
+  CHECK(proto_parse(cmd, strlen(cmd), &l) == SP_OK);
+  CHECK(strcmp(l.args[0], "My \"net\"\\") == 0);
+
+  const char *kv[][2] = {{"queries", "12"}, {"blocked", "3"}};
+  char out[128];
+  size_t n = proto_format_resp(out, sizeof(out), "OK", kv, 2);
+  CHECK(n == strlen("OK queries=12 blocked=3"));
+  CHECK(strcmp(out, "OK queries=12 blocked=3") == 0);
+}
+
 int main(void) {
   printf("== test_fnv_parity ==\n");
   test_fnv_parity();
@@ -281,6 +344,8 @@ int main(void) {
   test_min_ttl();
   printf("== test_flash_upload ==\n");
   test_flash_upload();
+  printf("== test_serial_proto ==\n");
+  test_serial_proto();
   if (g_fail) {
     printf("\n%d CHECK(S) FAILED\n", g_fail);
     return 1;

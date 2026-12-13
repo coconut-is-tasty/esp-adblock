@@ -28,6 +28,7 @@
 #include "src/embedded_list.h"
 #include "src/hash.h"
 #include "src/provision.h"
+#include "src/serial_cmd.h"
 #include "src/tcp_relay.h"
 #include "src/wifi_creds.h"
 
@@ -139,9 +140,14 @@ static bool wifi_connect(const wifi_creds *c) {
     g_wifi_lost_since = 0;
     Serial.printf("[Wi-Fi] Connected! IP: %s  RSSI=%d ch=%d\n",
                   WiFi.localIP().toString().c_str(), WiFi.RSSI(), WiFi.channel());
+    char ev[80];
+    snprintf(ev, sizeof(ev), "wifi_connected ip=%s rssi=%d",
+             WiFi.localIP().toString().c_str(), WiFi.RSSI());
+    serial_emit_event(ev);
     return true;
   }
   Serial.println("[wifi] FAILED to connect");
+  serial_emit_event("wifi_failed");
   return false;
 }
 
@@ -172,8 +178,9 @@ void setup() {
   Serial.begin(115200);
   delay(600);
   g_boot_ms = millis();
+  serial_cmd_init();
   Serial.println();
-  Serial.println("=== esp-adblock M4 (XIAO ESP32-C5) ===");
+  Serial.println("=== esp-adblock M5 (XIAO ESP32-C5) ===");
   Serial.printf("[sys] cores=%d freq=%u MHz\n", ESP.getChipCores(),
                 (unsigned)ESP.getCpuFreqMHz());
 
@@ -208,6 +215,7 @@ void setup() {
 
   if (!have) {
     /* Soft-AP setup portal; returns only by rebooting after creds are saved. */
+    serial_emit_event("prov_started");
     provision_run();
     /* not reached */
   }
@@ -252,9 +260,28 @@ static void boot_button_supervise() {
 
 void loop() {
   dns_server_poll();
+  serial_cmd_poll();    /* non-blocking: drain USB-serial, dispatch commands */
   esp_task_wdt_reset(); /* feed the watchdog each iteration */
   wifi_supervise();
   boot_button_supervise();
+
+  /* A WIFI_SET / WIFI_CLEAR arrived over serial: re-read NVS and kick off a
+   * NON-BLOCKING (re)connect. We never wait for the result here. */
+  if (serial_take_reconnect_request()) {
+    wifi_creds c;
+    if (wifi_creds_load(&c)) {
+      WiFi.mode(WIFI_STA);
+      WiFi.setAutoReconnect(true);
+      apply_creds_ip(&c);
+      WiFi.disconnect(false, false);
+      WiFi.begin(c.ssid, c.pass);
+      Serial.printf("[wifi] serial reconnect -> %s\n", c.ssid);
+    } else {
+      Serial.println("[wifi] serial: creds cleared (use BOOT/soft-AP to set new)\n");
+      WiFi.disconnect(false, false);
+    }
+    g_wifi_lost_since = 0;
+  }
 
   /* Daily reboot fallback. */
   if ((unsigned long)(millis() - g_boot_ms) >= DAILY_REBOOT_MS) {
