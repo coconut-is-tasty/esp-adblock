@@ -871,16 +871,6 @@
     if (flashProgressPct) flashProgressPct.textContent = clamped + "%";
   }
 
-  function bufferToBinaryString(arrayBuffer) {
-    const view = new Uint8Array(arrayBuffer);
-    const chunkSize = 0x8000;
-    const chunks = [];
-    for (let i = 0; i < view.length; i += chunkSize) {
-      chunks.push(String.fromCharCode.apply(null, view.subarray(i, i + chunkSize)));
-    }
-    return chunks.join("");
-  }
-
   async function loadEsptoolModule() {
     const urls = [
       "https://unpkg.com/esptool-js@0.7.1/bundle.js",
@@ -1208,7 +1198,7 @@
           const buf = await res.arrayBuffer();
           fileArray.push({
             address: img.address,
-            data: bufferToBinaryString(buf)
+            data: new Uint8Array(buf)
           });
           appendLog(flashLog, "[download] " + img.path + " (" + buf.byteLength + " B)", "log-dim");
         }
