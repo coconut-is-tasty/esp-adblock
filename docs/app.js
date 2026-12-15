@@ -1,0 +1,1393 @@
+(() => {
+  "use strict";
+
+  const $ = (sel, root = document) => root.querySelector(sel);
+  const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
+  const reducedMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const hasSerial = typeof navigator !== "undefined" && Boolean(navigator.serial && typeof navigator.serial.requestPort === "function");
+
+  /* Toasts */
+  const toastStack = $("#toastStack");
+  function showToast(msg, kind = "ok", ms = 3200) {
+    if (!toastStack) return;
+    const el = document.createElement("div");
+    el.className = "toast " + kind;
+    el.textContent = msg;
+    toastStack.appendChild(el);
+    window.setTimeout(() => {
+      el.remove();
+    }, ms);
+  }
+
+  /* Mobile nav dropdown */
+  const navToggle = $("#navToggle");
+  const navDropdown = $("#navDropdown");
+  if (navToggle && navDropdown) {
+    navToggle.addEventListener("click", () => {
+      const open = navToggle.getAttribute("aria-expanded") === "true";
+      navToggle.setAttribute("aria-expanded", String(!open));
+      navDropdown.hidden = open;
+    });
+    $$("a", navDropdown).forEach((link) => {
+      link.addEventListener("click", () => {
+        navToggle.setAttribute("aria-expanded", "false");
+        navDropdown.hidden = true;
+      });
+    });
+    document.addEventListener("keydown", (ev) => {
+      if (ev.key === "Escape" && !navDropdown.hidden) {
+        navToggle.setAttribute("aria-expanded", "false");
+        navDropdown.hidden = true;
+      }
+    });
+  }
+
+  /* Copy buttons on code blocks */
+  $$("[data-copy]").forEach((btn) => {
+    const label = $("span", btn);
+    const defaultText = label ? label.textContent : "Copy";
+    btn.addEventListener("click", async () => {
+      const card = btn.closest(".code-card");
+      const code = card ? $("pre code", card) : null;
+      if (!code) return;
+      const text = code.textContent || "";
+      try {
+        await navigator.clipboard.writeText(text);
+      } catch (_) {
+        const ta = document.createElement("textarea");
+        ta.value = text;
+        ta.setAttribute("readonly", "");
+        ta.style.position = "fixed";
+        ta.style.opacity = "0";
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand("copy");
+        ta.remove();
+      }
+      btn.classList.add("copied");
+      if (label) label.textContent = "✓ copied";
+      showToast("Copied command to clipboard", "ok", 2000);
+      window.setTimeout(() => {
+        btn.classList.remove("copied");
+        if (label) label.textContent = defaultText;
+      }, 1700);
+    });
+  });
+
+  /* Platform DNS tabs */
+  $$("[data-tabs]").forEach((group) => {
+    const tabs = $$('[role="tab"]', group);
+    const panels = $$('[role="tabpanel"]', group);
+    tabs.forEach((tab) => {
+      tab.addEventListener("click", () => {
+        const targetId = tab.getAttribute("aria-controls");
+        tabs.forEach((t) => {
+          const active = t === tab;
+          t.classList.toggle("active", active);
+          t.setAttribute("aria-selected", String(active));
+        });
+        panels.forEach((panel) => {
+          panel.hidden = panel.id !== targetId;
+        });
+      });
+    });
+  });
+
+  /* Scroll reveals + Liquid Glass nav pill + rAF-coalesced scrollspy and hero parallax */
+  const sections = $$("main section.sec[id]");
+  const navBar = $("#top");
+  const navLinksWrap = $(".nav-links");
+  const navPill = $("#navPill");
+  const navLinks = $$(".nav-links a[href^='#']");
+  const heroParallax = $("#heroParallax");
+
+  if ("IntersectionObserver" in window) {
+    const revealObs = new IntersectionObserver((entries) => {
+      for (let i = 0; i < entries.length; i += 1) {
+        const entry = entries[i];
+        if (entry.isIntersecting) {
+          entry.target.classList.add("is-visible");
+          revealObs.unobserve(entry.target);
+        }
+      }
+    }, { threshold: 0.06 });
+    sections.forEach((sec) => {
+      if (reducedMotion) sec.classList.add("is-visible");
+      else revealObs.observe(sec);
+    });
+  } else {
+    sections.forEach((sec) => sec.classList.add("is-visible"));
+  }
+
+  /* Subtle pointer-tracked specular sheen on top bar (rAF-coalesced, zero layout work) */
+  if (navBar && !reducedMotion) {
+    let sheenRaf = 0;
+    let pendingMx = 50;
+    navBar.addEventListener("pointermove", (ev) => {
+      const rect = navBar.getBoundingClientRect();
+      if (rect.width > 0) {
+        pendingMx = Math.max(0, Math.min(100, ((ev.clientX - rect.left) / rect.width) * 100));
+        if (!sheenRaf) {
+          sheenRaf = window.requestAnimationFrame(() => {
+            sheenRaf = 0;
+            navBar.style.setProperty("--mx", pendingMx.toFixed(1) + "%");
+          });
+        }
+      }
+    }, { passive: true });
+  }
+
+  function positionNavPill(linkEl) {
+    if (!navPill || !navLinksWrap || !linkEl) return;
+    if (navLinksWrap.offsetParent === null) return;
+    navPill.style.width = linkEl.offsetWidth + "px";
+    navPill.style.transform = "translate3d(" + linkEl.offsetLeft + "px, 0, 0)";
+    navPill.classList.add("is-ready");
+  }
+
+  const navHrefSet = new Set(navLinks.map((a) => a.getAttribute("href")));
+  let lastActiveNavHref = "";
+  let lockedNavHref = "";
+  let lockUntilTs = 0;
+  let isScrolledState = false;
+
+  function applyActiveLinks(navHref) {
+    if (navHref !== lastActiveNavHref) {
+      lastActiveNavHref = navHref;
+      let activeEl = null;
+      for (let i = 0; i < navLinks.length; i += 1) {
+        const match = navLinks[i].getAttribute("href") === navHref;
+        navLinks[i].classList.toggle("active", match);
+        if (match) activeEl = navLinks[i];
+      }
+      if (activeEl) positionNavPill(activeEl);
+    }
+  }
+
+  navLinks.forEach((link) => {
+    link.addEventListener("click", () => {
+      const targetHref = link.getAttribute("href") || "";
+      lockedNavHref = targetHref;
+      lockUntilTs = Date.now() + 900;
+      applyActiveLinks(targetHref);
+    });
+  });
+
+  if (navLinksWrap) {
+    window.addEventListener("resize", () => {
+      const activeEl = $(".nav-links a.active");
+      if (activeEl) positionNavPill(activeEl);
+    }, { passive: true });
+  }
+
+  let scrollTicking = false;
+  function handleScrollFrame() {
+    scrollTicking = false;
+    const y = window.scrollY || 0;
+    if (navBar) {
+      const scrolled = y > 24;
+      if (scrolled !== isScrolledState) {
+        isScrolledState = scrolled;
+        navBar.classList.toggle("is-scrolled", scrolled);
+      }
+    }
+    if (heroParallax && !reducedMotion && y <= 600) {
+      heroParallax.style.transform = "translate3d(0," + (y * 0.03).toFixed(1) + "px,0)";
+    }
+    const threshold = 136;
+    let activeNavHref = navLinks[0] ? navLinks[0].getAttribute("href") : "";
+    for (let i = 0; i < sections.length; i += 1) {
+      const rect = sections[i].getBoundingClientRect();
+      if (rect.top <= threshold) {
+        const href = "#" + sections[i].id;
+        if (navHrefSet.has(href)) activeNavHref = href;
+      } else {
+        break;
+      }
+    }
+    if (lockedNavHref && Date.now() < lockUntilTs) {
+      activeNavHref = lockedNavHref;
+    } else {
+      lockedNavHref = "";
+    }
+    applyActiveLinks(activeNavHref);
+  }
+  window.addEventListener("scroll", () => {
+    if (!scrollTicking) {
+      scrollTicking = true;
+      window.requestAnimationFrame(handleScrollFrame);
+    }
+  }, { passive: true });
+  handleScrollFrame();
+
+  /* Hero typing line */
+  const typingEl = $("#typingText");
+  const phrases = [
+    "flash over USB.",
+    "configure over serial.",
+    "watch ads die live.",
+    "no terminal. no phone."
+  ];
+  if (typingEl && !reducedMotion) {
+    let pIdx = 0;
+    let cIdx = phrases[0].length;
+    let deleting = true;
+    const tickTyping = () => {
+      const phrase = phrases[pIdx];
+      if (deleting) {
+        cIdx -= 1;
+        typingEl.textContent = phrase.slice(0, cIdx);
+        if (cIdx <= 0) {
+          deleting = false;
+          pIdx = (pIdx + 1) % phrases.length;
+          window.setTimeout(tickTyping, 260);
+          return;
+        }
+        window.setTimeout(tickTyping, 34);
+      } else {
+        cIdx += 1;
+        typingEl.textContent = phrase.slice(0, cIdx);
+        if (cIdx >= phrase.length) {
+          deleting = true;
+          window.setTimeout(tickTyping, 1550);
+          return;
+        }
+        window.setTimeout(tickTyping, 58);
+      }
+    };
+    window.setTimeout(tickTyping, 1500);
+  }
+
+  /* Live resolver simulation canvas with offscreen static cache + PC / Phone / Laptop devices */
+  const canvas = $("#resolverCanvas");
+  const simCard = $("#simCard");
+  const simToggle = $("#simToggle");
+  const simToggleLabel = $("#simToggleLabel");
+  const simToggleIcon = $("#simToggleIcon use");
+  const simSpeed = $("#simSpeed");
+  const simBurst = $("#simBurst");
+  const simBlockedEl = $("#simBlocked");
+  const simForwardedEl = $("#simForwarded");
+  const simRatioBar = $("#simRatioBar");
+
+  const AD_DOMAINS = [
+    "doubleclick.net",
+    "adnxs.com",
+    "taboola.com",
+    "criteo.com",
+    "pubmatic.com",
+    "outbrain.com",
+    "scorecardresearch.com",
+    "pagead2.googlesyndication.com"
+  ];
+  const CLEAN_DOMAINS = [
+    "example.com",
+    "github.com",
+    "wikipedia.org",
+    "mozilla.org",
+    "cloudflare.com",
+    "debian.org",
+    "kernel.org",
+    "ietf.org"
+  ];
+  const LANE_NAMES = ["PC", "PHONE", "LAPTOP"];
+
+  if (canvas && canvas.getContext) {
+    const ctx = canvas.getContext("2d", { alpha: false, desynchronized: true });
+    const bgCache = document.createElement("canvas");
+    const bgCtx = bgCache.getContext ? bgCache.getContext("2d", { alpha: false }) : null;
+    const pillCache = new Map();
+    const hexSprites = { idle: null, hit: null };
+
+    let width = 760;
+    let height = 300;
+    let dpr = 1;
+    let paused = reducedMotion;
+    let inView = true;
+    let tabVisible = !document.hidden;
+    let speed = 1;
+    let blockedCount = 0;
+    let forwardedCount = 0;
+    let lastBlockedDom = -1;
+    let lastForwardedDom = -1;
+    let spawnTimer = 0;
+    let lastTs = 0;
+    let rafId = 0;
+    let nodePulse = 0;
+    const lanePulse = [0, 0, 0];
+    const packets = [];
+    const sparks = [];
+
+    function syncCounters() {
+      if (blockedCount !== lastBlockedDom) {
+        lastBlockedDom = blockedCount;
+        if (simBlockedEl) simBlockedEl.textContent = String(blockedCount);
+      }
+      if (forwardedCount !== lastForwardedDom) {
+        lastForwardedDom = forwardedCount;
+        if (simForwardedEl) simForwardedEl.textContent = String(forwardedCount);
+      }
+      const total = blockedCount + forwardedCount;
+      const pct = total > 0 ? Math.round((blockedCount / total) * 100) : 45;
+      if (simRatioBar) simRatioBar.style.width = pct + "%";
+    }
+
+    function syncToggleUi() {
+      if (simToggleLabel) simToggleLabel.textContent = paused ? "Play" : "Pause";
+      if (simToggleIcon) simToggleIcon.setAttribute("href", paused ? "#i-play" : "#i-pause");
+    }
+    syncToggleUi();
+
+    function laneY(index) {
+      const top = 66;
+      const span = height - 122;
+      return top + (span / 2) * index;
+    }
+
+    function layoutCoords() {
+      const compact = width < 480;
+      return {
+        compact,
+        devX: compact ? 42 : Math.max(66, width * 0.1),
+        laneStartX: compact ? 66 : Math.max(96, width * 0.145),
+        midX: width * 0.5,
+        midY: laneY(1),
+        rightX: compact ? width - 42 : Math.min(width - 62, width * 0.895)
+      };
+    }
+
+    /* Pre-render each domain badge once so rAF never invokes fillText */
+    function getPillSprite(domain, isAd) {
+      const key = (isAd ? "A:" : "C:") + domain;
+      let sprite = pillCache.get(key);
+      if (sprite) return sprite;
+
+      const c = document.createElement("canvas");
+      const sctx = c.getContext ? c.getContext("2d") : null;
+      if (!sctx) return null;
+
+      const font = '600 10.5px ui-monospace, "SF Mono", Menlo, monospace';
+      sctx.font = font;
+      const w = Math.ceil(sctx.measureText(domain).width) + 12;
+      const h = 16;
+      c.width = Math.ceil(w * dpr);
+      c.height = Math.ceil(h * dpr);
+      sctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      sctx.fillStyle = "#060b09";
+      sctx.fillRect(0, 0, w, h);
+      sctx.strokeStyle = isAd ? "rgba(255, 77, 95, 0.65)" : "rgba(60, 224, 129, 0.58)";
+      sctx.lineWidth = 1;
+      sctx.strokeRect(0.5, 0.5, w - 1, h - 1);
+      sctx.font = font;
+      sctx.textAlign = "center";
+      sctx.textBaseline = "middle";
+      sctx.fillStyle = isAd ? "#ff9ca6" : "#8ff0b4";
+      sctx.fillText(domain, w / 2, h / 2 + 0.5);
+
+      sprite = { canvas: c, w, h };
+      pillCache.set(key, sprite);
+      return sprite;
+    }
+
+    /* Pre-render idle and pulsed ESP ADBLOCK center hexagon sprites */
+    function buildHexSprites() {
+      const baseR = Math.min(48, Math.max(36, width * 0.062));
+      const box = Math.ceil((baseR + 10) * 2);
+      ["idle", "hit"].forEach((mode) => {
+        const c = document.createElement("canvas");
+        const hctx = c.getContext ? c.getContext("2d") : null;
+        if (!hctx) return;
+        c.width = Math.ceil(box * dpr);
+        c.height = Math.ceil(box * dpr);
+        hctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        const cx = box / 2;
+        const cy = box / 2;
+        const r = mode === "hit" ? baseR + 4 : baseR;
+        hctx.beginPath();
+        for (let i = 0; i < 6; i += 1) {
+          const a = (Math.PI / 3) * i - Math.PI / 6;
+          const px = cx + Math.cos(a) * r;
+          const py = cy + Math.sin(a) * r;
+          if (i === 0) hctx.moveTo(px, py);
+          else hctx.lineTo(px, py);
+        }
+        hctx.closePath();
+        hctx.fillStyle = "#102118";
+        hctx.fill();
+        hctx.lineWidth = 2.4;
+        hctx.strokeStyle = mode === "hit" ? "#ff5fa8" : "#3ce081";
+        hctx.stroke();
+
+        hctx.textAlign = "center";
+        hctx.textBaseline = "middle";
+        hctx.font = '700 10.5px ui-monospace, "SF Mono", Menlo, monospace';
+        hctx.fillStyle = "#e9f4ec";
+        hctx.fillText("ESP", cx, cy - 6);
+        hctx.fillStyle = "#8ff0b4";
+        hctx.fillText("ADBLOCK", cx, cy + 8);
+        hexSprites[mode] = { canvas: c, size: box };
+      });
+    }
+
+    function drawDeviceIcon(target, kind, cx, cy, compact) {
+      const s = compact ? 0.84 : 1;
+      target.save();
+      target.translate(cx, cy);
+      target.scale(s, s);
+
+      target.beginPath();
+      target.arc(0, 0, 21, 0, Math.PI * 2);
+      target.fillStyle = "#16281f";
+      target.fill();
+      target.lineWidth = 1.25;
+      target.strokeStyle = "rgba(63, 198, 234, 0.48)";
+      target.stroke();
+
+      target.strokeStyle = "#e9f4ec";
+      target.fillStyle = "rgba(63, 198, 234, 0.24)";
+      target.lineWidth = 1.6;
+      target.lineJoin = "round";
+      target.lineCap = "round";
+
+      if (kind === 0) {
+        target.fillRect(-11, -9, 17, 12);
+        target.strokeRect(-11, -9, 17, 12);
+        target.beginPath();
+        target.moveTo(-2.5, 3);
+        target.lineTo(-2.5, 8);
+        target.moveTo(-7, 8);
+        target.lineTo(2, 8);
+        target.stroke();
+        target.strokeRect(8.5, -7, 4.5, 15);
+      } else if (kind === 1) {
+        target.beginPath();
+        if (target.roundRect) target.roundRect(-6.5, -11, 13, 22, 3);
+        else target.rect(-6.5, -11, 13, 22);
+        target.fill();
+        target.stroke();
+        target.beginPath();
+        target.moveTo(-2.2, -8);
+        target.lineTo(2.2, -8);
+        target.moveTo(-2.5, 8);
+        target.lineTo(2.5, 8);
+        target.stroke();
+      } else {
+        target.fillRect(-9, -9, 18, 12);
+        target.strokeRect(-9, -9, 18, 12);
+        target.beginPath();
+        target.moveTo(-12.5, 6);
+        target.lineTo(12.5, 6);
+        target.lineTo(10, 3);
+        target.lineTo(-10, 3);
+        target.closePath();
+        target.fill();
+        target.stroke();
+      }
+
+      target.fillStyle = "#9db8ab";
+      target.font = '600 8.5px ui-monospace, "SF Mono", Menlo, monospace';
+      target.textAlign = "center";
+      target.fillText(LANE_NAMES[kind], 0, 31);
+      target.restore();
+    }
+
+    function drawGlobeNode(target, cx, cy) {
+      target.save();
+      target.translate(cx, cy);
+      target.beginPath();
+      target.arc(0, 0, 22, 0, Math.PI * 2);
+      target.fillStyle = "#16281f";
+      target.fill();
+      target.lineWidth = 1.5;
+      target.strokeStyle = "rgba(60, 224, 129, 0.55)";
+      target.stroke();
+
+      target.strokeStyle = "#8ff0b4";
+      target.lineWidth = 1.35;
+      target.beginPath();
+      target.arc(0, 0, 12, 0, Math.PI * 2);
+      target.stroke();
+      target.beginPath();
+      target.ellipse(0, 0, 5.5, 12, 0, 0, Math.PI * 2);
+      target.stroke();
+      target.beginPath();
+      target.moveTo(-12, 0);
+      target.lineTo(12, 0);
+      target.stroke();
+      target.restore();
+    }
+
+    function rebuildStaticLayer() {
+      if (!bgCtx) return;
+      bgCache.width = canvas.width;
+      bgCache.height = canvas.height;
+      bgCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+      const bgGrad = bgCtx.createRadialGradient(width * 0.5, height * 0.5, 12, width * 0.5, height * 0.5, Math.max(width, height) * 0.68);
+      bgGrad.addColorStop(0, "#0c1c14");
+      bgGrad.addColorStop(1, "#060b09");
+      bgCtx.fillStyle = bgGrad;
+      bgCtx.fillRect(0, 0, width, height);
+
+      const { compact, devX, laneStartX, midX, midY, rightX } = layoutCoords();
+
+      bgCtx.font = '600 10.5px ui-monospace, "SF Mono", Menlo, monospace';
+      bgCtx.textAlign = "left";
+      bgCtx.fillStyle = "#9db8ab";
+      bgCtx.fillText("DEVICES", 16, 24);
+      bgCtx.textAlign = "right";
+      bgCtx.fillText("INTERNET", width - 16, 24);
+
+      for (let i = 0; i < 3; i += 1) {
+        const y = laneY(i);
+        bgCtx.beginPath();
+        bgCtx.strokeStyle = "rgba(60, 224, 129, 0.24)";
+        bgCtx.lineWidth = 1.5;
+        bgCtx.setLineDash([5, 6]);
+        bgCtx.moveTo(laneStartX, y);
+        bgCtx.lineTo(midX, midY);
+        bgCtx.lineTo(rightX, y);
+        bgCtx.stroke();
+        bgCtx.setLineDash([]);
+
+        drawDeviceIcon(bgCtx, i, devX, y, compact);
+
+        bgCtx.beginPath();
+        bgCtx.fillStyle = "#3ce081";
+        bgCtx.arc(rightX, y, 3.6, 0, Math.PI * 2);
+        bgCtx.fill();
+      }
+
+      drawGlobeNode(bgCtx, rightX, midY);
+    }
+
+    function resizeCanvas() {
+      const rect = canvas.getBoundingClientRect();
+      width = Math.max(280, Math.round(rect.width || 760));
+      height = Math.max(200, Math.round(rect.height || 300));
+      dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+      canvas.width = Math.round(width * dpr);
+      canvas.height = Math.round(height * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      pillCache.clear();
+      buildHexSprites();
+      rebuildStaticLayer();
+    }
+
+    if ("ResizeObserver" in window) {
+      const ro = new ResizeObserver(() => {
+        resizeCanvas();
+        drawFrame();
+      });
+      ro.observe(canvas);
+    } else {
+      window.addEventListener("resize", () => {
+        resizeCanvas();
+        drawFrame();
+      }, { passive: true });
+    }
+    resizeCanvas();
+
+    function spawnPacket(forceAd, laneOverride, startOffset = 0) {
+      if (packets.length >= 16) return;
+      const isAd = typeof forceAd === "boolean" ? forceAd : Math.random() < 0.46;
+      const list = isAd ? AD_DOMAINS : CLEAN_DOMAINS;
+      const raw = list[Math.floor(Math.random() * list.length)];
+      const domain = raw.length > 18 ? raw.slice(0, 17) + "…" : raw;
+      const lane = typeof laneOverride === "number" ? laneOverride : Math.floor(Math.random() * 3);
+      lanePulse[lane] = 1;
+      packets.push({
+        isAd,
+        domain,
+        sprite: getPillSprite(domain, isAd),
+        lane,
+        t: startOffset,
+        speed: 0.25 + Math.random() * 0.08,
+        decided: false
+      });
+    }
+
+    function spawnBurstSparks(x, y) {
+      if (sparks.length > 18) return;
+      for (let i = 0; i < 8; i += 1) {
+        const ang = (Math.PI * 2 * i) / 8 + (Math.random() - 0.5) * 0.3;
+        const vel = 44 + Math.random() * 68;
+        sparks.push({
+          x,
+          y,
+          vx: Math.cos(ang) * vel,
+          vy: Math.sin(ang) * vel,
+          life: 1,
+          color: i % 2 === 0 ? "#ff4d5f" : "#ff5fa8"
+        });
+      }
+    }
+
+    function drawFrame() {
+      if (bgCtx) {
+        ctx.drawImage(bgCache, 0, 0, width, height);
+      }
+
+      const { devX, laneStartX, midX, midY, rightX } = layoutCoords();
+
+      for (let i = 0; i < 3; i += 1) {
+        const p = lanePulse[i];
+        if (p > 0.06) {
+          ctx.beginPath();
+          ctx.arc(devX, laneY(i), 21 + ((1 - p) * 9) | 0, 0, Math.PI * 2);
+          ctx.strokeStyle = "rgba(63, 198, 234," + (p * 0.52).toFixed(2) + ")";
+          ctx.lineWidth = 1.5;
+          ctx.stroke();
+        }
+      }
+
+      for (let i = 0; i < packets.length; i += 1) {
+        const p = packets[i];
+        if (p.t < 0) continue;
+        const yLane = laneY(p.lane);
+        let x;
+        let y;
+        if (p.t <= 0.5) {
+          const u = p.t * 2;
+          x = (laneStartX + (midX - laneStartX) * u + 0.5) | 0;
+          y = (yLane + (midY - yLane) * u + 0.5) | 0;
+        } else {
+          const u = (p.t - 0.5) * 2;
+          x = (midX + (rightX - midX) * u + 0.5) | 0;
+          y = (midY + (yLane - midY) * u + 0.5) | 0;
+        }
+        ctx.fillStyle = p.isAd ? "#ff4d5f" : "#3ce081";
+        ctx.fillRect(x - 4, y - 4, 8, 8);
+
+        if (p.sprite) {
+          ctx.drawImage(p.sprite.canvas, x - ((p.sprite.w * 0.5) | 0), y - 24, p.sprite.w, p.sprite.h);
+        }
+      }
+
+      if (sparks.length > 0) {
+        for (let i = 0; i < sparks.length; i += 1) {
+          const s = sparks[i];
+          ctx.globalAlpha = s.life > 0 ? s.life : 0;
+          ctx.fillStyle = s.color;
+          ctx.fillRect((s.x - 2) | 0, (s.y - 2) | 0, 4, 4);
+        }
+        ctx.globalAlpha = 1;
+      }
+
+      const hex = nodePulse > 0.2 ? hexSprites.hit : hexSprites.idle;
+      if (hex) {
+        const half = (hex.size * 0.5) | 0;
+        ctx.drawImage(hex.canvas, (midX - half) | 0, (midY - half) | 0, hex.size, hex.size);
+      }
+    }
+
+    function stepSimulation(dt) {
+      const scaled = dt * speed;
+      nodePulse = Math.max(0, nodePulse - dt * 2.8);
+      for (let i = 0; i < 3; i += 1) {
+        lanePulse[i] = Math.max(0, lanePulse[i] - dt * 1.9);
+      }
+      spawnTimer -= scaled;
+      if (spawnTimer <= 0) {
+        spawnPacket();
+        spawnTimer = 0.72;
+      }
+
+      const { midX, midY } = layoutCoords();
+      let countersDirty = false;
+
+      for (let i = packets.length - 1; i >= 0; i -= 1) {
+        const p = packets[i];
+        p.t += p.speed * scaled;
+        if (!p.decided && p.t >= 0.5) {
+          p.decided = true;
+          if (p.isAd) {
+            blockedCount += 1;
+            countersDirty = true;
+            nodePulse = 1;
+            spawnBurstSparks(midX, midY);
+            packets.splice(i, 1);
+            continue;
+          } else {
+            forwardedCount += 1;
+            countersDirty = true;
+          }
+        }
+        if (p.t >= 1) {
+          packets.splice(i, 1);
+        }
+      }
+
+      if (countersDirty) syncCounters();
+
+      for (let i = sparks.length - 1; i >= 0; i -= 1) {
+        const s = sparks[i];
+        s.x += s.vx * dt;
+        s.y += s.vy * dt;
+        s.life -= dt * 2.2;
+        if (s.life <= 0) sparks.splice(i, 1);
+      }
+    }
+
+    function loop(ts) {
+      rafId = 0;
+      if (paused || !inView || !tabVisible) return;
+      const dt = lastTs ? Math.min(0.05, (ts - lastTs) / 1000) : 0.016;
+      lastTs = ts;
+      stepSimulation(dt);
+      drawFrame();
+      rafId = window.requestAnimationFrame(loop);
+    }
+
+    function ensureLoop() {
+      if (!paused && inView && tabVisible && !rafId) {
+        lastTs = 0;
+        rafId = window.requestAnimationFrame(loop);
+      }
+    }
+
+    spawnPacket(true, 0, 0.24);
+    spawnPacket(false, 1, 0.66);
+    spawnPacket(false, 2, 0.18);
+    drawFrame();
+    ensureLoop();
+
+    if (simToggle) {
+      simToggle.addEventListener("click", () => {
+        paused = !paused;
+        syncToggleUi();
+        if (paused) drawFrame();
+        else ensureLoop();
+      });
+    }
+
+    if (simSpeed) {
+      simSpeed.addEventListener("change", () => {
+        const parsed = parseFloat(simSpeed.value);
+        speed = Number.isFinite(parsed) && parsed > 0 ? parsed : 1;
+      });
+    }
+
+    if (simBurst) {
+      simBurst.addEventListener("click", () => {
+        for (let i = 0; i < 8; i += 1) {
+          spawnPacket(true, i % 3, -(i * 0.055));
+        }
+        drawFrame();
+        ensureLoop();
+      });
+    }
+
+    document.addEventListener("visibilitychange", () => {
+      tabVisible = !document.hidden;
+      ensureLoop();
+    });
+
+    if ("IntersectionObserver" in window && simCard) {
+      const visObs = new IntersectionObserver((entries) => {
+        inView = entries.some((e) => e.isIntersecting);
+        ensureLoop();
+      }, { threshold: 0.05 });
+      visObs.observe(simCard);
+    }
+  }
+  /* Shared log helper (capped at 400 lines, autoscroll unless scrolled up) */
+  function appendLog(container, text, cls = "") {
+    if (!container) return;
+    const nearBottom = container.scrollHeight - container.scrollTop - container.clientHeight < 36;
+    const line = document.createElement("div");
+    line.className = "log-line" + (cls ? " " + cls : "");
+    line.textContent = text;
+    container.appendChild(line);
+    while (container.childNodes.length > 400) {
+      container.removeChild(container.firstChild);
+    }
+    if (nearBottom) {
+      container.scrollTop = container.scrollHeight;
+    }
+  }
+
+  /* Flasher elements */
+  const flashBtn = $("#flashBtn");
+  const flashLog = $("#flashLog");
+  const flashSteps = $$("#flashSteps li");
+  const flashProgressBar = $("#flashProgressBar");
+  const flashProgressTrack = $("#flashProgressTrack");
+  const flashProgressPct = $("#flashProgressPct");
+  const noSerialFallback = $("#noSerialFallback");
+
+  /* Console elements */
+  const connectBtn = $("#connectBtn");
+  const disconnectBtn = $("#disconnectBtn");
+  const connDot = $("#connDot");
+  const connLabel = $("#connLabel");
+  const connPort = $("#connPort");
+  const consoleLog = $("#consoleLog");
+  const cmdPing = $("#cmdPing");
+  const cmdStats = $("#cmdStats");
+  const cmdWifiInfo = $("#cmdWifiInfo");
+  const liveStatsToggle = $("#liveStatsToggle");
+  const clearLogBtn = $("#clearLogBtn");
+  const cmdWifiClear = $("#cmdWifiClear");
+  const cmdReboot = $("#cmdReboot");
+  const wifiForm = $("#wifiForm");
+  const wifiSsid = $("#wifiSsid");
+  const wifiPass = $("#wifiPass");
+  const wifiStatic = $("#wifiStatic");
+  const staticFields = $("#staticFields");
+  const staticIp = $("#staticIp");
+  const staticGw = $("#staticGw");
+  const staticMask = $("#staticMask");
+  const rawCmdForm = $("#rawCmdForm");
+  const rawCmdInput = $("#rawCmdInput");
+
+  const stIp = $("#stIp");
+  const stQueries = $("#stQueries");
+  const stBlocked = $("#stBlocked");
+  const stForwarded = $("#stForwarded");
+  const stCached = $("#stCached");
+  const stBlocklist = $("#stBlocklist");
+  const stHeap = $("#stHeap");
+  const stUptime = $("#stUptime");
+
+  if (!hasSerial) {
+    if (flashBtn) flashBtn.disabled = true;
+    if (connectBtn) connectBtn.disabled = true;
+    if (noSerialFallback) noSerialFallback.hidden = false;
+  }
+
+  function setFlashStep(activeName, doneNames) {
+    flashSteps.forEach((li) => {
+      const name = li.getAttribute("data-step");
+      li.classList.toggle("active", name === activeName);
+      li.classList.toggle("done", doneNames.includes(name));
+    });
+  }
+
+  function setFlashProgress(pct) {
+    const clamped = Math.max(0, Math.min(100, Math.round(pct)));
+    if (flashProgressBar) flashProgressBar.style.width = clamped + "%";
+    if (flashProgressTrack) flashProgressTrack.setAttribute("aria-valuenow", String(clamped));
+    if (flashProgressPct) flashProgressPct.textContent = clamped + "%";
+  }
+
+  function bufferToBinaryString(arrayBuffer) {
+    const view = new Uint8Array(arrayBuffer);
+    const chunkSize = 0x8000;
+    const chunks = [];
+    for (let i = 0; i < view.length; i += chunkSize) {
+      chunks.push(String.fromCharCode.apply(null, view.subarray(i, i + chunkSize)));
+    }
+    return chunks.join("");
+  }
+
+  async function loadEsptoolModule() {
+    const urls = [
+      "https://unpkg.com/esptool-js@0.7.1/bundle.js",
+      "https://cdn.jsdelivr.net/npm/esptool-js@0.7.1/bundle.js"
+    ];
+    let lastErr;
+    for (let i = 0; i < urls.length; i += 1) {
+      try {
+        return await import(urls[i]);
+      } catch (err) {
+        lastErr = err;
+      }
+    }
+    throw lastErr || new Error("Unable to load esptool-js 0.7.1");
+  }
+
+  const FLASH_IMAGES = [
+    { path: "firmware/bootloader.bin", address: 0x2000 },
+    { path: "firmware/partitions.bin", address: 0x8000 },
+    { path: "firmware/boot_app0.bin", address: 0xE000 },
+    { path: "firmware/app.bin", address: 0x10000 },
+    { path: "firmware/blocklist.bin", address: 0x210000 }
+  ];
+
+  let flashBusy = false;
+
+  /* Serial Console State */
+  let serialPort = null;
+  let serialReader = null;
+  let serialWriter = null;
+  let readLoopActive = false;
+  let rxBuffer = "";
+  let livePollTimer = 0;
+  let liveEnabled = false;
+  const pendingQueue = [];
+
+  function setConnState(state, portText) {
+    if (connDot) {
+      connDot.classList.remove("connected", "err");
+      if (state === "connected") connDot.classList.add("connected");
+      if (state === "err") connDot.classList.add("err");
+    }
+    if (connLabel) {
+      if (state === "connected") connLabel.textContent = "Connected";
+      else if (state === "err") connLabel.textContent = "Connection error";
+      else connLabel.textContent = "Disconnected";
+    }
+    if (connPort && typeof portText === "string") {
+      connPort.textContent = portText;
+    }
+    if (connectBtn) connectBtn.disabled = !hasSerial || state === "connected";
+    if (disconnectBtn) disconnectBtn.disabled = state !== "connected";
+  }
+
+  function parseKvPairs(str) {
+    const out = {};
+    const re = /([a-zA-Z0-9_]+)=(?:"((?:\\.|[^"\\])*)"|(\S+))/g;
+    let m;
+    while ((m = re.exec(str)) !== null) {
+      const key = m[1];
+      const val = m[2] !== undefined
+        ? m[2].replace(/\\"/g, '"').replace(/\\\\/g, "\\")
+        : m[3];
+      out[key] = val;
+    }
+    return out;
+  }
+
+  function formatUptime(msRaw) {
+    const ms = Number(msRaw);
+    if (!Number.isFinite(ms) || ms < 0) return "—";
+    const totalSec = Math.floor(ms / 1000);
+    const d = Math.floor(totalSec / 86400);
+    const h = Math.floor((totalSec % 86400) / 3600);
+    const m = Math.floor((totalSec % 3600) / 60);
+    const s = totalSec % 60;
+    if (d > 0) return d + "d " + h + "h";
+    if (h > 0) return h + "h " + m + "m";
+    return m + "m " + s + "s";
+  }
+
+  function applyStatsPayload(payload) {
+    const kv = parseKvPairs(payload);
+    if (kv.queries !== undefined && stQueries) stQueries.textContent = kv.queries;
+    if (kv.blocked !== undefined && stBlocked) stBlocked.textContent = kv.blocked;
+    if (kv.forwarded !== undefined && stForwarded) stForwarded.textContent = kv.forwarded;
+    if (kv.cached !== undefined && stCached) stCached.textContent = kv.cached;
+    if (kv.blocklist !== undefined && stBlocklist) stBlocklist.textContent = kv.blocklist;
+    if (kv.heap_free !== undefined && stHeap) stHeap.textContent = kv.heap_free + " B";
+    if (kv.uptime_ms !== undefined && stUptime) stUptime.textContent = formatUptime(kv.uptime_ms);
+  }
+
+  function applyWifiPayload(payload) {
+    const kv = parseKvPairs(payload);
+    if (kv.ip && stIp) stIp.textContent = kv.ip;
+    if (kv.ssid !== undefined && wifiSsid && !wifiSsid.matches(":focus")) {
+      wifiSsid.value = kv.ssid;
+    }
+    if (kv.mode && connPort) {
+      connPort.textContent = kv.mode + (kv.ip ? " · " + kv.ip : "");
+    }
+  }
+
+  function sweepStalePending() {
+    const cutoff = Date.now() - 5000;
+    while (pendingQueue.length > 0 && pendingQueue[0].ts < cutoff) {
+      const stale = pendingQueue.shift();
+      if (stale && typeof stale.reject === "function") {
+        stale.reject(new Error("timeout"));
+      }
+    }
+  }
+
+  function handleSerialLine(rawLine) {
+    const line = rawLine.replace(/\r$/, "");
+    if (!line) return;
+
+    if (line.startsWith("OK ")) {
+      const payload = line.slice(3);
+      const entry = pendingQueue.shift();
+      if (entry) {
+        if (entry.verb === "STATS") applyStatsPayload(payload);
+        if (entry.verb === "WIFI_GET") applyWifiPayload(payload);
+        if (!entry.silent) appendLog(consoleLog, line, "log-ok");
+        entry.resolve(payload);
+      } else {
+        appendLog(consoleLog, line, "log-ok");
+      }
+      return;
+    }
+
+    if (line.startsWith("ERR ")) {
+      const errBody = line.slice(4);
+      const entry = pendingQueue.shift();
+      appendLog(consoleLog, line, "log-err");
+      showToast("Serial error: " + errBody, "err", 4000);
+      if (entry) entry.reject(new Error(errBody));
+      return;
+    }
+
+    if (line.startsWith("EVENT ")) {
+      const body = line.slice(6);
+      const kv = parseKvPairs(body);
+      appendLog(consoleLog, line, "log-ev");
+      if (body.includes("wifi_connected")) {
+        if (kv.ip && stIp) stIp.textContent = kv.ip;
+        setConnState("connected", kv.ip ? "Wi-Fi · " + kv.ip : "Wi-Fi connected");
+      } else if (body.includes("wifi_failed")) {
+        setConnState("err", "wifi_failed");
+      } else if (body.includes("prov_started")) {
+        showToast("Soft-AP provisioning started (esp-adblock-setup)", "warn", 3600);
+      } else if (body.includes("prov_done")) {
+        showToast("Provisioning saved", "ok", 2800);
+      }
+      return;
+    }
+
+    appendLog(consoleLog, line, "log-dim");
+  }
+
+  function sendSerialCmd(cmd, opts = {}) {
+    const silent = Boolean(opts.silent);
+    const verb = cmd.trim().split(/\s+/)[0].toUpperCase();
+    if (!serialPort || !serialWriter) {
+      if (!silent) showToast("Connect the serial console first", "warn");
+      return Promise.reject(new Error("not_connected"));
+    }
+    sweepStalePending();
+    if (!silent) {
+      appendLog(consoleLog, "› " + cmd, "log-tx");
+    }
+    const encoder = new TextEncoder();
+    const p = new Promise((resolve, reject) => {
+      pendingQueue.push({ verb, silent, ts: Date.now(), resolve, reject });
+    });
+    return serialWriter.write(encoder.encode(cmd + "\n")).then(() => p);
+  }
+
+  function stopLivePoll() {
+    liveEnabled = false;
+    if (livePollTimer) {
+      window.clearInterval(livePollTimer);
+      livePollTimer = 0;
+    }
+    if (liveStatsToggle) liveStatsToggle.setAttribute("aria-pressed", "false");
+  }
+
+  async function disconnectConsole() {
+    stopLivePoll();
+    readLoopActive = false;
+    while (pendingQueue.length > 0) {
+      const item = pendingQueue.shift();
+      item.reject(new Error("disconnected"));
+    }
+    try {
+      if (serialReader) {
+        await serialReader.cancel();
+        serialReader.releaseLock();
+      }
+    } catch (_) {}
+    serialReader = null;
+    try {
+      if (serialWriter) {
+        serialWriter.releaseLock();
+      }
+    } catch (_) {}
+    serialWriter = null;
+    try {
+      if (serialPort) {
+        await serialPort.close();
+      }
+    } catch (_) {}
+    serialPort = null;
+    setConnState("disconnected", "no port");
+  }
+
+  async function connectConsole(existingPort = null) {
+    if (!hasSerial) {
+      showToast("Web Serial is not available in this browser", "warn");
+      return false;
+    }
+    if (serialPort) return true;
+    try {
+      const port = existingPort || await navigator.serial.requestPort();
+      await port.open({ baudRate: 115200 });
+      serialPort = port;
+      serialWriter = port.writable.getWriter();
+      serialReader = port.readable.getReader();
+      rxBuffer = "";
+      readLoopActive = true;
+      setConnState("connected", "115200 baud");
+      appendLog(consoleLog, "[console] opened at 115200 baud", "log-ev");
+
+      (async () => {
+        const decoder = new TextDecoder();
+        try {
+          while (readLoopActive && serialReader) {
+            const { value, done } = await serialReader.read();
+            if (done) break;
+            if (value) {
+              rxBuffer += decoder.decode(value, { stream: true });
+              const lines = rxBuffer.split("\n");
+              rxBuffer = lines.pop() || "";
+              for (let i = 0; i < lines.length; i += 1) {
+                handleSerialLine(lines[i]);
+              }
+            }
+          }
+        } catch (err) {
+          if (readLoopActive) {
+            appendLog(consoleLog, "[console] read error: " + err.message, "log-err");
+          }
+        }
+      })();
+
+      sendSerialCmd("PING", { silent: true }).catch(() => {});
+      sendSerialCmd("STATS", { silent: true }).catch(() => {});
+      sendSerialCmd("WIFI_GET", { silent: true }).catch(() => {});
+      return true;
+    } catch (err) {
+      if (err && err.name === "NotFoundError") {
+        appendLog(consoleLog, "[console] port selection cancelled", "log-dim");
+      } else {
+        appendLog(consoleLog, "[console] connect failed: " + (err ? err.message : String(err)), "log-err");
+        setConnState("err", "error");
+      }
+      return false;
+    }
+  }
+
+  async function reconnectAfterReboot() {
+    if (!hasSerial || typeof navigator.serial.getPorts !== "function") return;
+    for (let attempt = 0; attempt < 8; attempt += 1) {
+      await new Promise((r) => window.setTimeout(r, 900));
+      if (serialPort) return;
+      try {
+        const ports = await navigator.serial.getPorts();
+        if (ports && ports.length > 0) {
+          const ok = await connectConsole(ports[ports.length - 1]);
+          if (ok) {
+            showToast("Reconnected after reboot", "ok");
+            return;
+          }
+        }
+      } catch (_) {}
+    }
+  }
+
+  if (hasSerial && typeof navigator.serial.addEventListener === "function") {
+    navigator.serial.addEventListener("disconnect", (ev) => {
+      if (serialPort && (!ev.target || ev.target === serialPort)) {
+        appendLog(consoleLog, "[console] USB device disconnected", "log-err");
+        showToast("Serial device disconnected", "warn");
+        disconnectConsole();
+      }
+    });
+  }
+
+  /* Flasher handler */
+  if (flashBtn) {
+    flashBtn.addEventListener("click", async () => {
+      if (!hasSerial || flashBusy) return;
+      if (serialPort) {
+        showToast("Disconnect the serial console before flashing", "warn", 3800);
+        appendLog(flashLog, "[flash] console is currently connected — disconnect first", "log-err");
+        return;
+      }
+
+      flashBusy = true;
+      flashBtn.disabled = true;
+      if (connectBtn) connectBtn.disabled = true;
+      setFlashProgress(0);
+      setFlashStep("download", []);
+
+      let transport = null;
+      try {
+        appendLog(flashLog, "[download] fetching 5 firmware images...", "log-ev");
+        const fileArray = [];
+        for (let i = 0; i < FLASH_IMAGES.length; i += 1) {
+          const img = FLASH_IMAGES[i];
+          const res = await fetch(img.path, { cache: "no-store" });
+          if (!res.ok) {
+            throw new Error("Failed to fetch " + img.path + " (HTTP " + res.status + ")");
+          }
+          const buf = await res.arrayBuffer();
+          fileArray.push({
+            address: img.address,
+            data: bufferToBinaryString(buf)
+          });
+          appendLog(flashLog, "[download] " + img.path + " (" + buf.byteLength + " B)", "log-dim");
+        }
+
+        setFlashStep("connect", ["download"]);
+        appendLog(flashLog, "[esptool] loading esptool-js 0.7.1...", "log-ev");
+        const mod = await loadEsptoolModule();
+        const Transport = mod.Transport || (mod.default && mod.default.Transport);
+        const ESPLoader = mod.ESPLoader || (mod.default && mod.default.ESPLoader);
+        if (!Transport || !ESPLoader) {
+          throw new Error("esptool-js module missing Transport or ESPLoader");
+        }
+
+        const port = await navigator.serial.requestPort();
+        transport = new Transport(port, true);
+        const loader = new ESPLoader({
+          transport,
+          baudrate: 921600,
+          terminal: {
+            clean() {},
+            writeLine(line) { appendLog(flashLog, String(line), "log-dim"); },
+            write(chunk) {
+              const s = String(chunk).trim();
+              if (s) appendLog(flashLog, s, "log-dim");
+            }
+          }
+        });
+
+        await loader.main();
+        setFlashStep("write", ["download", "connect"]);
+        appendLog(flashLog, "[write] flashing 5 partitions...", "log-ev");
+
+        await loader.writeFlash({
+          fileArray,
+          flashSize: "keep",
+          flashMode: "keep",
+          flashFreq: "keep",
+          eraseAll: false,
+          compress: true,
+          reportProgress(fileIndex, written, total) {
+            const perFile = total > 0 ? written / total : 0;
+            const overall = ((fileIndex + perFile) / fileArray.length) * 100;
+            setFlashProgress(overall);
+          }
+        });
+
+        setFlashStep("reset", ["download", "connect", "write"]);
+        setFlashProgress(100);
+        await loader.after("hard_reset");
+        await transport.disconnect();
+        transport = null;
+        setFlashStep("", ["download", "connect", "write", "reset"]);
+        appendLog(flashLog, "[done] flash complete — hard reset issued", "log-ok");
+        showToast("Flash complete! Opening serial console...", "ok", 3600);
+
+        const consoleSec = $("#console");
+        if (consoleSec) consoleSec.scrollIntoView({ behavior: reducedMotion ? "auto" : "smooth" });
+        window.setTimeout(() => {
+          reconnectAfterReboot();
+        }, 1600);
+      } catch (err) {
+        if (err && err.name === "NotFoundError") {
+          appendLog(flashLog, "[cancelled] serial port selection cancelled", "log-dim");
+        } else {
+          appendLog(flashLog, "[error] " + (err ? err.message : String(err)), "log-err");
+          showToast("Flash failed — check log", "err", 4000);
+        }
+        if (transport) {
+          try { await transport.disconnect(); } catch (_) {}
+        }
+      } finally {
+        flashBusy = false;
+        if (flashBtn) flashBtn.disabled = !hasSerial;
+        if (connectBtn) connectBtn.disabled = !hasSerial || Boolean(serialPort);
+      }
+    });
+  }
+
+  /* Console button bindings */
+  if (connectBtn) connectBtn.addEventListener("click", () => { connectConsole(); });
+  if (disconnectBtn) disconnectBtn.addEventListener("click", () => { disconnectConsole(); });
+  if (cmdPing) cmdPing.addEventListener("click", () => { sendSerialCmd("PING").catch(() => {}); });
+  if (cmdStats) cmdStats.addEventListener("click", () => { sendSerialCmd("STATS").catch(() => {}); });
+  if (cmdWifiInfo) cmdWifiInfo.addEventListener("click", () => { sendSerialCmd("WIFI_GET").catch(() => {}); });
+  if (clearLogBtn) clearLogBtn.addEventListener("click", () => { if (consoleLog) consoleLog.innerHTML = ""; });
+
+  if (liveStatsToggle) {
+    liveStatsToggle.addEventListener("click", () => {
+      if (liveEnabled) {
+        stopLivePoll();
+      } else {
+        if (!serialPort) {
+          showToast("Connect serial console first", "warn");
+          return;
+        }
+        liveEnabled = true;
+        liveStatsToggle.setAttribute("aria-pressed", "true");
+        livePollTimer = window.setInterval(() => {
+          sweepStalePending();
+          if (serialPort) {
+            sendSerialCmd("STATS", { silent: true }).catch(() => {});
+          }
+        }, 2000);
+      }
+    });
+  }
+
+  if (cmdWifiClear) {
+    cmdWifiClear.addEventListener("click", () => {
+      if (!window.confirm("Clear saved Wi-Fi credentials and start esp-adblock-setup?")) return;
+      sendSerialCmd("WIFI_CLEAR").catch(() => {});
+    });
+  }
+
+  if (cmdReboot) {
+    cmdReboot.addEventListener("click", async () => {
+      if (!window.confirm("Reboot the ESP32-C5 now?")) return;
+      try {
+        await sendSerialCmd("REBOOT");
+      } catch (_) {}
+      await disconnectConsole();
+      reconnectAfterReboot();
+    });
+  }
+
+  /* Wi-Fi form */
+  function escapeQuoted(val) {
+    return val.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
+  }
+
+  function isValidIpv4(ip) {
+    const parts = ip.trim().split(".");
+    if (parts.length !== 4) return false;
+    return parts.every((seg) => {
+      if (!/^\d{1,3}$/.test(seg)) return false;
+      const n = Number(seg);
+      return n >= 0 && n <= 255;
+    });
+  }
+
+  if (wifiStatic && staticFields) {
+    wifiStatic.addEventListener("change", () => {
+      staticFields.hidden = !wifiStatic.checked;
+    });
+  }
+
+  if (wifiForm) {
+    wifiForm.addEventListener("submit", (ev) => {
+      ev.preventDefault();
+      const ssid = wifiSsid ? wifiSsid.value.trim() : "";
+      const pass = wifiPass ? wifiPass.value : "";
+      if (!ssid) {
+        showToast("Enter a Wi-Fi SSID", "warn");
+        return;
+      }
+      const qSsid = '"' + escapeQuoted(ssid) + '"';
+      const qPass = '"' + escapeQuoted(pass) + '"';
+      if (wifiStatic && wifiStatic.checked) {
+        const ip = staticIp ? staticIp.value.trim() : "";
+        const gw = staticGw ? staticGw.value.trim() : "";
+        const mask = staticMask ? staticMask.value.trim() : "";
+        if (!isValidIpv4(ip) || !isValidIpv4(gw) || !isValidIpv4(mask)) {
+          showToast("Enter valid dotted-quad IPv4 values (0–255)", "err");
+          return;
+        }
+        sendSerialCmd("WIFI_SET_STATIC " + qSsid + " " + qPass + " " + ip + " " + gw + " " + mask).catch(() => {});
+      } else {
+        sendSerialCmd("WIFI_SET " + qSsid + " " + qPass).catch(() => {});
+      }
+    });
+  }
+
+  if (rawCmdForm && rawCmdInput) {
+    rawCmdForm.addEventListener("submit", (ev) => {
+      ev.preventDefault();
+      const cmd = rawCmdInput.value.trim();
+      if (!cmd) return;
+      rawCmdInput.value = "";
+      sendSerialCmd(cmd).catch(() => {});
+    });
+  }
+})();
