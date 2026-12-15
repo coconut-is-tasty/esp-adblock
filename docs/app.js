@@ -898,15 +898,18 @@
   let flashBusy = false;
 
   /* Serial Console State — single owner.
-   * One module-level owner: serialPort, conReader, conActive, conBuf, pendingQueue.
-   * Exactly one read loop runs at a time; every reader/writer is released in finally. */
+   * One module-level owner: serialPort, conReader, conWriter, conActive, conBuf, pendingQueue.
+   * Exactly one read loop and ONE writer per session; both released in teardown(). */
   let serialPort = null;
   let conReader = null;
+  let conWriter = null;   /* acquired once in openConsole, reused for every send */
   let conActive = false;
   let conBuf = "";
+  let conLive = false;    /* true once we've seen real app output (banner or any OK/ERR/EVENT) */
   let livePollTimer = 0;
   let liveEnabled = false;
   const pendingQueue = [];
+  let esptoolTransport = null; /* active esptool-js Transport, if a flash is in progress */
 
   function setConnState(state, portText) {
     if (connDot) {
@@ -989,13 +992,47 @@
     const line = rawLine.replace(/\r$/, "");
     if (!line) return;
 
+    /* ---- benign boot noise: render dim/info, never as a red error ---- */
+    if (line.includes("MSPI Timing: Failed to allocate dummy cacheline") ||
+        line.includes("esp_core_dump_flash: No core dump partition found")) {
+      appendLog(consoleLog, line, "log-dim");
+      return;
+    }
+
+    /* ---- esptool ROM stub output ("load:..." / "entry 0x...") = not the app yet ---- */
+    if (line.startsWith("load:") || line.startsWith("entry ") ||
+        line.startsWith("esptool") || line.includes("Writing at 0x")) {
+      appendLog(consoleLog, line, "log-dim");
+      return;   /* do NOT mark the session live; keep waiting for the app */
+    }
+
+    /* ---- app banner marks the app as live ---- */
+    if (line.includes("=== esp-adblock")) {
+      conLive = true;
+      appendLog(consoleLog, line, "log-ev");
+      return;
+    }
+
     if (line.startsWith("OK ")) {
+      conLive = true;
       const payload = line.slice(3);
-      const entry = pendingQueue.shift();
+      /* Verb-aware matching: a stale silent probe (PING) must not steal a
+       * later STATS reply. Identify the response signature when we can. */
+      let want = null;
+      if (payload === "pong") want = "PING";
+      else if (payload.startsWith("queries=")) want = "STATS";
+      else if (payload.startsWith("ssid=") || payload === "none") want = "WIFI_GET";
+      let entry = null;
+      if (want) {
+        const idx = pendingQueue.findIndex((x) => x.verb === want);
+        if (idx >= 0) entry = pendingQueue.splice(idx, 1)[0];
+      } else {
+        entry = pendingQueue.shift();
+      }
       if (entry) {
         if (entry.verb === "STATS") applyStatsPayload(payload);
         if (entry.verb === "WIFI_GET") applyWifiPayload(payload);
-        if (!entry.silent) appendLog(consoleLog, line, "log-ok");
+        if (!entry.silent || want === null) appendLog(consoleLog, line, "log-ok");
         entry.resolve(payload);
       } else {
         appendLog(consoleLog, line, "log-ok");
@@ -1004,8 +1041,12 @@
     }
 
     if (line.startsWith("ERR ")) {
+      conLive = true;
       const errBody = line.slice(4);
-      const entry = pendingQueue.shift();
+      /* Prefer a non-silent pending entry; else FIFO. */
+      let idx = pendingQueue.findIndex((x) => !x.silent);
+      if (idx < 0) idx = 0;
+      const entry = idx < pendingQueue.length ? pendingQueue.splice(idx, 1)[0] : null;
       appendLog(consoleLog, line, "log-err");
       showToast("Serial error: " + errBody, "err", 4000);
       if (entry) entry.reject(new Error(errBody));
@@ -1013,6 +1054,7 @@
     }
 
     if (line.startsWith("EVENT ")) {
+      conLive = true;
       const body = line.slice(6);
       const kv = parseKvPairs(body);
       appendLog(consoleLog, line, "log-ev");
@@ -1035,7 +1077,7 @@
   function sendSerialCmd(cmd, opts = {}) {
     const silent = Boolean(opts.silent);
     const verb = cmd.trim().split(/\s+/)[0].toUpperCase();
-    if (!conActive || !serialPort || !serialPort.writable) {
+    if (!conActive || !serialPort || !conWriter) {
       if (!silent) showToast("Connect the serial console first", "warn");
       return Promise.reject(new Error("not_connected"));
     }
@@ -1044,30 +1086,42 @@
       appendLog(consoleLog, "› " + cmd, "log-tx");
     }
     const encoder = new TextEncoder();
-    const p = new Promise((resolve, reject) => {
+
+    const makePending = () => new Promise((resolve, reject) => {
       pendingQueue.push({ verb, silent, ts: Date.now(), resolve, reject });
     });
-    /* Per-send writer: acquire, write, releaseLock in finally. */
-    let writer;
-    try {
-      writer = serialPort.writable.getWriter();
-    } catch (err) {
-      appendLog(consoleLog, "[console] write error: " + (err && err.message ? err.message : String(err)), "log-err");
-      pendingQueue.pop();
-      p.catch(() => {});
-      return Promise.reject(err);
-    }
-    return writer.write(encoder.encode(cmd + "\n"))
-      .catch((err) => {
-        appendLog(consoleLog, "[console] write error: " + (err && err.message ? err.message : String(err)), "log-err");
-        pendingQueue.pop();
-        p.catch(() => {});
-        throw err;
-      })
-      .then(() => p)
-      .finally(() => {
-        try { writer.releaseLock(); } catch (_) {}
-      });
+    const dropPending = (p) => {
+      const idx = pendingQueue.findIndex((x) => x.resolve === p.resolve);
+      if (idx >= 0) pendingQueue.splice(idx, 1);
+    };
+
+    /* Single-writer discipline: reuse the ONE writer acquired at openConsole.
+     * If it was somehow lost/locked, recover ONCE via teardown + reopen.
+     * The returned promise resolves when the device's OK/ERR reply arrives. */
+    const writeAndWait = (pending) =>
+      conWriter.write(encoder.encode(cmd + "\n")).then(() => pending);
+
+    const firstPending = makePending();
+    return writeAndWait(firstPending).catch((err) => {
+      const msg = err && err.message ? err.message : String(err);
+      if (/already locked|locked/i.test(msg)) {
+        appendLog(consoleLog, "[console] writer locked — recovering (reopen)", "log-wr");
+        dropPending(firstPending);
+        firstPending.catch(() => {});
+        const port = serialPort;
+        return teardown()
+          .then(() => (port ? openConsole(port) : Promise.reject(new Error("no port"))))
+          .then(() => {
+            if (!conWriter) throw new Error("reopen failed");
+            const p2 = makePending();
+            return writeAndWait(p2);
+          });
+      }
+      appendLog(consoleLog, "[console] write error: " + msg, "log-err");
+      dropPending(firstPending);
+      firstPending.catch(() => {});
+      throw err;
+    });
   }
 
   function stopLivePoll() {
@@ -1085,6 +1139,7 @@
   async function teardown() {
     stopLivePoll();
     conActive = false;
+    conLive = false;
     try {
       if (conReader) {
         await conReader.cancel().catch(() => {});
@@ -1092,6 +1147,11 @@
       }
     } catch (_) {}
     conReader = null;
+    /* Release the single session writer. */
+    if (conWriter) {
+      try { conWriter.releaseLock(); } catch (_) {}
+    }
+    conWriter = null;
     while (pendingQueue.length > 0) {
       const item = pendingQueue.shift();
       try { if (item && typeof item.reject === "function") item.reject(new Error("disconnected")); } catch (_) {}
@@ -1150,8 +1210,71 @@
     }
   }
 
+  /* Probe for the app: wait for the M5 banner or ~1.2s, then PING up to 3 times.
+   * Recognises esptool stub output as "not app yet" and keeps waiting. */
+  function startAppProbe(mySession) {
+    const isCurrent = () => conActive && serialPort && mySession === probeToken;
+    let pingAttempts = 0;
+
+    const tryPing = () => {
+      if (!isCurrent()) return;
+      pingAttempts += 1;
+      sendSerialCmd("PING", { silent: true }).catch(() => {
+        /* probe ping: failure is handled by the retry loop */
+      });
+    };
+
+    /* Wait for banner OR 1.2s, whichever comes first. */
+    const waitBannerOrTimer = () => {
+      if (!isCurrent()) return;
+      if (conLive) { tryPing(); return; }        /* banner already seen */
+      let waited = 0;
+      const tick = () => {
+        if (!isCurrent()) return;
+        if (conLive) { tryPing(); return; }
+        waited += 100;
+        if (waited >= 1200) { tryPing(); return; }
+        window.setTimeout(tick, 100);
+      };
+      window.setTimeout(tick, 100);
+    };
+
+    const afterPing = () => {
+      window.setTimeout(() => {
+        if (!isCurrent()) return;
+        if (conLive) return;                      /* app replied or banner seen */
+        if (pingAttempts < 3) { tryPing(); afterPing(); return; }
+        /* all 3 attempts silent — trigger the reset nudge, then one last probe. */
+        appendLog(consoleLog, "[console] no reply — resetting chip into app", "log-wr");
+        hardResetViaSignals();
+        window.setTimeout(() => {
+          if (!isCurrent()) return;
+          if (conLive) return;
+          window.setTimeout(() => {
+            if (!isCurrent()) return;
+            if (!conLive) {
+              appendLog(consoleLog, "[console] no data — press RESET or re-plug, then Connect", "log-err");
+              setConnState("err", "no data");
+            }
+          }, 1400);
+        }, 600);
+      }, 700);
+    };
+
+    waitBannerOrTimer();
+    afterPing();
+  }
+
+  let probeToken = 0;
+
   /* Open the console on `port` (already selected). Awaits teardown first. */
   async function openConsole(port) {
+    /* 1) Make sure any lingering esptool-js transport is fully gone (no stale locks). */
+    if (esptoolTransport) {
+      try { await esptoolTransport.disconnect(); } catch (_) {}
+      esptoolTransport = null;
+    }
+    /* 2) Release our own reader/writer and close any open port. */
     await teardown();
     serialPort = port;
     try {
@@ -1164,32 +1287,27 @@
     }
     /* Put the line in run mode (not the bootloader strap). */
     try { await serialPort.setSignals({ dataTerminalReady: false, requestToSend: false }); } catch (_) {}
+    /* Acquire exactly ONE writer for the whole session (reused by every send). */
+    try {
+      conWriter = serialPort.writable.getWriter();
+    } catch (err) {
+      appendLog(consoleLog, "[console] writer failed: " + (err && err.message ? err.message : String(err)), "log-err");
+      conWriter = null;
+      try { await serialPort.close(); } catch (_) {}
+      serialPort = null;
+      setConnState("err", "writer failed");
+      return false;
+    }
     conActive = true;
+    conLive = false;
     conBuf = "";
+    probeToken += 1;
+    const mySession = probeToken;
     setConnState("connected", "115200 baud");
     appendLog(consoleLog, "[console] opened at 115200 baud", "log-ev");
 
     consoleReadLoop();
-    sendSerialCmd("PING", { silent: true }).catch(() => {});
-
-    /* Liveness probe: if no reply in 1.5s, pulse reset into the app, then PING. */
-    window.setTimeout(() => {
-      if (conActive && pendingQueue.length > 0) {
-        appendLog(consoleLog, "[console] no reply — resetting chip into app", "log-wr");
-        hardResetViaSignals();
-        window.setTimeout(() => {
-          if (conActive) sendSerialCmd("PING", { silent: true }).catch(() => {});
-        }, 600);
-      }
-    }, 1500);
-
-    /* If still no data after the reset probe, show a DEGRADED state (not a false Connected). */
-    window.setTimeout(() => {
-      if (conActive && pendingQueue.length > 0) {
-        appendLog(consoleLog, "[console] no data — press RESET or re-plug, then Connect", "log-err");
-        setConnState("err", "no data");
-      }
-    }, 3200);
+    startAppProbe(mySession);
     return true;
   }
 
@@ -1302,6 +1420,7 @@
 
         const port = await navigator.serial.requestPort();
         transport = new Transport(port, true);
+        esptoolTransport = transport;
         const loader = new ESPLoader({
           transport,
           baudrate: 921600,
@@ -1346,6 +1465,7 @@
         /* Fully release esptool locks, wait for USB re-enumeration, then reconnect. */
         await handoffAfterFlash(transport);
         transport = null;
+        esptoolTransport = null;
       } catch (err) {
         if (err && err.name === "NotFoundError") {
           appendLog(flashLog, "[cancelled] serial port selection cancelled", "log-dim");
@@ -1356,6 +1476,7 @@
         if (transport) {
           try { await transport.disconnect(); } catch (_) {}
         }
+        esptoolTransport = null;
       } finally {
         flashBusy = false;
         if (flashBtn) flashBtn.disabled = !hasSerial;
