@@ -897,12 +897,13 @@
 
   let flashBusy = false;
 
-  /* Serial Console State */
+  /* Serial Console State — single owner.
+   * One module-level owner: serialPort, conReader, conActive, conBuf, pendingQueue.
+   * Exactly one read loop runs at a time; every reader/writer is released in finally. */
   let serialPort = null;
-  let serialReader = null;
-  let serialWriter = null;
-  let readLoopActive = false;
-  let rxBuffer = "";
+  let conReader = null;
+  let conActive = false;
+  let conBuf = "";
   let livePollTimer = 0;
   let liveEnabled = false;
   const pendingQueue = [];
@@ -1034,7 +1035,7 @@
   function sendSerialCmd(cmd, opts = {}) {
     const silent = Boolean(opts.silent);
     const verb = cmd.trim().split(/\s+/)[0].toUpperCase();
-    if (!serialPort || !serialWriter) {
+    if (!conActive || !serialPort || !serialPort.writable) {
       if (!silent) showToast("Connect the serial console first", "warn");
       return Promise.reject(new Error("not_connected"));
     }
@@ -1046,7 +1047,27 @@
     const p = new Promise((resolve, reject) => {
       pendingQueue.push({ verb, silent, ts: Date.now(), resolve, reject });
     });
-    return serialWriter.write(encoder.encode(cmd + "\n")).then(() => p);
+    /* Per-send writer: acquire, write, releaseLock in finally. */
+    let writer;
+    try {
+      writer = serialPort.writable.getWriter();
+    } catch (err) {
+      appendLog(consoleLog, "[console] write error: " + (err && err.message ? err.message : String(err)), "log-err");
+      pendingQueue.pop();
+      p.catch(() => {});
+      return Promise.reject(err);
+    }
+    return writer.write(encoder.encode(cmd + "\n"))
+      .catch((err) => {
+        appendLog(consoleLog, "[console] write error: " + (err && err.message ? err.message : String(err)), "log-err");
+        pendingQueue.pop();
+        p.catch(() => {});
+        throw err;
+      })
+      .then(() => p)
+      .finally(() => {
+        try { writer.releaseLock(); } catch (_) {}
+      });
   }
 
   function stopLivePoll() {
@@ -1058,32 +1079,122 @@
     if (liveStatsToggle) liveStatsToggle.setAttribute("aria-pressed", "false");
   }
 
-  async function disconnectConsole() {
+  /* ---------- Single-owner serial lifecycle ---------- */
+
+  /* Release any reader/writer, close the port, clear all state. */
+  async function teardown() {
     stopLivePoll();
-    readLoopActive = false;
+    conActive = false;
+    try {
+      if (conReader) {
+        await conReader.cancel().catch(() => {});
+        try { conReader.releaseLock(); } catch (_) {}
+      }
+    } catch (_) {}
+    conReader = null;
     while (pendingQueue.length > 0) {
       const item = pendingQueue.shift();
-      item.reject(new Error("disconnected"));
+      try { if (item && typeof item.reject === "function") item.reject(new Error("disconnected")); } catch (_) {}
     }
-    try {
-      if (serialReader) {
-        await serialReader.cancel();
-        serialReader.releaseLock();
-      }
-    } catch (_) {}
-    serialReader = null;
-    try {
-      if (serialWriter) {
-        serialWriter.releaseLock();
-      }
-    } catch (_) {}
-    serialWriter = null;
-    try {
-      if (serialPort) {
-        await serialPort.close();
-      }
-    } catch (_) {}
+    const p = serialPort;
     serialPort = null;
+    conBuf = "";
+    if (p) {
+      try { await p.close(); } catch (_) {}
+    }
+  }
+
+  /* Pulse DTR/RTS to nudge the chip out of the ROM loader into the app. */
+  async function hardResetViaSignals() {
+    try {
+      await serialPort.setSignals({ dataTerminalReady: false, requestToSend: true });
+      await new Promise((r) => window.setTimeout(r, 120));
+      await serialPort.setSignals({ dataTerminalReady: false, requestToSend: false });
+    } catch (err) {
+      appendLog(consoleLog, "[console] reset signals failed: " + (err && err.message ? err.message : String(err)), "log-err");
+    }
+  }
+
+  /* Exactly one read loop. Retries on unexpected exit while still active. */
+  async function consoleReadLoop() {
+    while (conActive && serialPort && serialPort.readable) {
+      let reader;
+      try {
+        reader = serialPort.readable.getReader();
+        conReader = reader;
+        const decoder = new TextDecoder();
+        while (conActive) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          if (value && value.length) {
+            conBuf += decoder.decode(value, { stream: true });
+            let nl;
+            while ((nl = conBuf.indexOf("\n")) >= 0) {
+              const line = conBuf.slice(0, nl).replace(/\r$/, "");
+              conBuf = conBuf.slice(nl + 1);
+              handleSerialLine(line);
+            }
+          }
+        }
+      } catch (err) {
+        if (conActive) {
+          appendLog(consoleLog, "[console] read error: " + (err && err.message ? err.message : String(err)), "log-err");
+        }
+      } finally {
+        try { if (reader) reader.releaseLock(); } catch (_) {}
+        if (conReader === reader) conReader = null;
+      }
+      if (conActive) {
+        await new Promise((r) => window.setTimeout(r, 120));
+      }
+    }
+  }
+
+  /* Open the console on `port` (already selected). Awaits teardown first. */
+  async function openConsole(port) {
+    await teardown();
+    serialPort = port;
+    try {
+      await serialPort.open({ baudRate: 115200 });
+    } catch (err) {
+      appendLog(consoleLog, "[console] open failed: " + (err && err.message ? err.message : String(err)), "log-err");
+      serialPort = null;
+      setConnState("err", "open failed");
+      return false;
+    }
+    /* Put the line in run mode (not the bootloader strap). */
+    try { await serialPort.setSignals({ dataTerminalReady: false, requestToSend: false }); } catch (_) {}
+    conActive = true;
+    conBuf = "";
+    setConnState("connected", "115200 baud");
+    appendLog(consoleLog, "[console] opened at 115200 baud", "log-ev");
+
+    consoleReadLoop();
+    sendSerialCmd("PING", { silent: true }).catch(() => {});
+
+    /* Liveness probe: if no reply in 1.5s, pulse reset into the app, then PING. */
+    window.setTimeout(() => {
+      if (conActive && pendingQueue.length > 0) {
+        appendLog(consoleLog, "[console] no reply — resetting chip into app", "log-wr");
+        hardResetViaSignals();
+        window.setTimeout(() => {
+          if (conActive) sendSerialCmd("PING", { silent: true }).catch(() => {});
+        }, 600);
+      }
+    }, 1500);
+
+    /* If still no data after the reset probe, show a DEGRADED state (not a false Connected). */
+    window.setTimeout(() => {
+      if (conActive && pendingQueue.length > 0) {
+        appendLog(consoleLog, "[console] no data — press RESET or re-plug, then Connect", "log-err");
+        setConnState("err", "no data");
+      }
+    }, 3200);
+    return true;
+  }
+
+  async function disconnectConsole() {
+    await teardown();
     setConnState("disconnected", "no port");
   }
 
@@ -1092,44 +1203,9 @@
       showToast("Web Serial is not available in this browser", "warn");
       return false;
     }
-    if (serialPort) return true;
     try {
       const port = existingPort || await navigator.serial.requestPort();
-      await port.open({ baudRate: 115200 });
-      serialPort = port;
-      serialWriter = port.writable.getWriter();
-      serialReader = port.readable.getReader();
-      rxBuffer = "";
-      readLoopActive = true;
-      setConnState("connected", "115200 baud");
-      appendLog(consoleLog, "[console] opened at 115200 baud", "log-ev");
-
-      (async () => {
-        const decoder = new TextDecoder();
-        try {
-          while (readLoopActive && serialReader) {
-            const { value, done } = await serialReader.read();
-            if (done) break;
-            if (value) {
-              rxBuffer += decoder.decode(value, { stream: true });
-              const lines = rxBuffer.split("\n");
-              rxBuffer = lines.pop() || "";
-              for (let i = 0; i < lines.length; i += 1) {
-                handleSerialLine(lines[i]);
-              }
-            }
-          }
-        } catch (err) {
-          if (readLoopActive) {
-            appendLog(consoleLog, "[console] read error: " + err.message, "log-err");
-          }
-        }
-      })();
-
-      sendSerialCmd("PING", { silent: true }).catch(() => {});
-      sendSerialCmd("STATS", { silent: true }).catch(() => {});
-      sendSerialCmd("WIFI_GET", { silent: true }).catch(() => {});
-      return true;
+      return await openConsole(port);
     } catch (err) {
       if (err && err.name === "NotFoundError") {
         appendLog(consoleLog, "[console] port selection cancelled", "log-dim");
@@ -1141,15 +1217,16 @@
     }
   }
 
-  async function reconnectAfterReboot() {
+  /* Reacquire the port after a flash/reset: the USB-Serial/JTAG re-enumerates. */
+  async function reconnectAfterReboot(retries = 8, intervalMs = 1200) {
     if (!hasSerial || typeof navigator.serial.getPorts !== "function") return;
-    for (let attempt = 0; attempt < 8; attempt += 1) {
-      await new Promise((r) => window.setTimeout(r, 900));
-      if (serialPort) return;
+    for (let attempt = 0; attempt < retries; attempt += 1) {
+      await new Promise((r) => window.setTimeout(r, attempt === 0 ? 900 : intervalMs));
+      if (conActive) return;
       try {
         const ports = await navigator.serial.getPorts();
         if (ports && ports.length > 0) {
-          const ok = await connectConsole(ports[ports.length - 1]);
+          const ok = await openConsole(ports[ports.length - 1]);
           if (ok) {
             showToast("Reconnected after reboot", "ok");
             return;
@@ -1157,6 +1234,16 @@
         }
       } catch (_) {}
     }
+    appendLog(consoleLog, "[console] click Connect to pick the port", "log-wr");
+  }
+
+  /* Post-flash handoff: fully release esptool locks, wait for re-enumeration,
+   * then open the console on the freshly-enumerated port. */
+  async function handoffAfterFlash(transport) {
+    try { if (transport) await transport.disconnect(); } catch (_) {}
+    try { await teardown(); } catch (_) {}
+    await new Promise((r) => window.setTimeout(r, 900));
+    await reconnectAfterReboot(6, 1200);
   }
 
   if (hasSerial && typeof navigator.serial.addEventListener === "function") {
@@ -1164,7 +1251,7 @@
       if (serialPort && (!ev.target || ev.target === serialPort)) {
         appendLog(consoleLog, "[console] USB device disconnected", "log-err");
         showToast("Serial device disconnected", "warn");
-        disconnectConsole();
+        teardown().then(() => setConnState("disconnected", "device lost"));
       }
     });
   }
@@ -1173,10 +1260,11 @@
   if (flashBtn) {
     flashBtn.addEventListener("click", async () => {
       if (!hasSerial || flashBusy) return;
-      if (serialPort) {
-        showToast("Disconnect the serial console before flashing", "warn", 3800);
-        appendLog(flashLog, "[flash] console is currently connected — disconnect first", "log-err");
-        return;
+      /* If the console owns the port, release it cleanly (single owner) before flashing. */
+      if (serialPort || conActive) {
+        appendLog(flashLog, "[flash] releasing serial console port…", "log-dim");
+        await teardown();
+        setConnState("disconnected", "no port");
       }
 
       flashBusy = true;
@@ -1248,17 +1336,16 @@
         setFlashStep("reset", ["download", "connect", "write"]);
         setFlashProgress(100);
         await loader.after("hard_reset");
-        await transport.disconnect();
-        transport = null;
         setFlashStep("", ["download", "connect", "write", "reset"]);
         appendLog(flashLog, "[done] flash complete — hard reset issued", "log-ok");
         showToast("Flash complete! Opening serial console...", "ok", 3600);
 
         const consoleSec = $("#console");
         if (consoleSec) consoleSec.scrollIntoView({ behavior: reducedMotion ? "auto" : "smooth" });
-        window.setTimeout(() => {
-          reconnectAfterReboot();
-        }, 1600);
+
+        /* Fully release esptool locks, wait for USB re-enumeration, then reconnect. */
+        await handoffAfterFlash(transport);
+        transport = null;
       } catch (err) {
         if (err && err.name === "NotFoundError") {
           appendLog(flashLog, "[cancelled] serial port selection cancelled", "log-dim");
