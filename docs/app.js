@@ -849,6 +849,7 @@
   const stBlocklist = $("#stBlocklist");
   const stHeap = $("#stHeap");
   const stUptime = $("#stUptime");
+  const stPsram = $("#stPsram");   /* optional tile; null-safe */
 
   if (!hasSerial) {
     if (flashBtn) flashBtn.disabled = true;
@@ -906,6 +907,7 @@
   let conActive = false;
   let conBuf = "";
   let conLive = false;    /* true once we've seen real app output (banner or any OK/ERR/EVENT) */
+  let liveArmed = false;  /* true once consoleOnReady() has run for this session */
   let livePollTimer = 0;
   let liveEnabled = false;
   const pendingQueue = [];
@@ -956,15 +958,35 @@
     return m + "m " + s + "s";
   }
 
+  function fmtInt(n) {
+    const v = Number(n);
+    if (!Number.isFinite(v)) return String(n);
+    return v.toLocaleString("en-US");
+  }
+  function fmtBytes(n) {
+    const v = Number(n);
+    if (!Number.isFinite(v)) return String(n) + " B";
+    if (v >= 1048576) return (v / 1048576).toFixed(2) + " MB";
+    if (v >= 1024) return (v / 1024).toFixed(1) + " KB";
+    return Math.round(v) + " B";
+  }
+
+  /* Map EVERY key present in a STATS payload to its tile. Unknown keys ignored.
+   * Once a STATS line is parsed, no tile is left as "—". */
+  function setStats(o) {
+    if (o.queries !== undefined && stQueries) stQueries.textContent = fmtInt(o.queries);
+    if (o.blocked !== undefined && stBlocked) stBlocked.textContent = fmtInt(o.blocked);
+    if (o.forwarded !== undefined && stForwarded) stForwarded.textContent = fmtInt(o.forwarded);
+    if (o.cached !== undefined && stCached) stCached.textContent = fmtInt(o.cached);
+    if (o.blocklist !== undefined && stBlocklist) stBlocklist.textContent = fmtInt(o.blocklist);
+    if (o.heap_free !== undefined && stHeap) stHeap.textContent = fmtBytes(o.heap_free);
+    if (o.psram_free !== undefined && stPsram) stPsram.textContent = fmtBytes(o.psram_free);
+    if (o.uptime_ms !== undefined && stUptime) stUptime.textContent = formatUptime(o.uptime_ms);
+    if (o.ip !== undefined && stIp) stIp.textContent = o.ip;
+  }
+
   function applyStatsPayload(payload) {
-    const kv = parseKvPairs(payload);
-    if (kv.queries !== undefined && stQueries) stQueries.textContent = kv.queries;
-    if (kv.blocked !== undefined && stBlocked) stBlocked.textContent = kv.blocked;
-    if (kv.forwarded !== undefined && stForwarded) stForwarded.textContent = kv.forwarded;
-    if (kv.cached !== undefined && stCached) stCached.textContent = kv.cached;
-    if (kv.blocklist !== undefined && stBlocklist) stBlocklist.textContent = kv.blocklist;
-    if (kv.heap_free !== undefined && stHeap) stHeap.textContent = kv.heap_free + " B";
-    if (kv.uptime_ms !== undefined && stUptime) stUptime.textContent = formatUptime(kv.uptime_ms);
+    setStats(parseKvPairs(payload));
   }
 
   function applyWifiPayload(payload) {
@@ -1008,40 +1030,33 @@
 
     /* ---- app banner marks the app as live ---- */
     if (line.includes("=== esp-adblock")) {
-      conLive = true;
       appendLog(consoleLog, line, "log-ev");
+      markLive();
       return;
     }
 
     if (line.startsWith("OK ")) {
-      conLive = true;
-      const payload = line.slice(3);
-      /* Verb-aware matching: a stale silent probe (PING) must not steal a
-       * later STATS reply. Identify the response signature when we can. */
-      let want = null;
-      if (payload === "pong") want = "PING";
-      else if (payload.startsWith("queries=")) want = "STATS";
-      else if (payload.startsWith("ssid=") || payload === "none") want = "WIFI_GET";
-      let entry = null;
-      if (want) {
-        const idx = pendingQueue.findIndex((x) => x.verb === want);
-        if (idx >= 0) entry = pendingQueue.splice(idx, 1)[0];
-      } else {
-        entry = pendingQueue.shift();
+      markLive();
+      const body = line.slice(3).trim();
+      /* Pending queue is ONLY for echo/timeout bookkeeping; it never decides
+       * which tile updates. Content-route on the response body itself. */
+      const p = pendingQueue.shift();
+      const silent = p && p.silent;
+
+      if (body.includes("queries=") && body.includes("blocked=")) {
+        setStats(parseKvPairs(body));
+      } else if (body.includes("ssid=") || body === "none") {
+        applyWifiPayload(body);
+      } else if (body === "pong") {
+        /* link ok — nothing to render */
       }
-      if (entry) {
-        if (entry.verb === "STATS") applyStatsPayload(payload);
-        if (entry.verb === "WIFI_GET") applyWifiPayload(payload);
-        if (!entry.silent || want === null) appendLog(consoleLog, line, "log-ok");
-        entry.resolve(payload);
-      } else {
-        appendLog(consoleLog, line, "log-ok");
-      }
+      if (p && typeof p.resolve === "function") p.resolve(body);
+      if (!silent) appendLog(consoleLog, line, "log-ok");
       return;
     }
 
     if (line.startsWith("ERR ")) {
-      conLive = true;
+      markLive();
       const errBody = line.slice(4);
       /* Prefer a non-silent pending entry; else FIFO. */
       let idx = pendingQueue.findIndex((x) => !x.silent);
@@ -1054,7 +1069,7 @@
     }
 
     if (line.startsWith("EVENT ")) {
-      conLive = true;
+      markLive();
       const body = line.slice(6);
       const kv = parseKvPairs(body);
       appendLog(consoleLog, line, "log-ev");
@@ -1066,6 +1081,7 @@
       } else if (body.includes("prov_started")) {
         showToast("Soft-AP provisioning started (esp-adblock-setup)", "warn", 3600);
       } else if (body.includes("prov_done")) {
+        if (kv.ip && stIp) stIp.textContent = kv.ip;
         showToast("Provisioning saved", "ok", 2800);
       }
       return;
@@ -1133,13 +1149,51 @@
     if (liveStatsToggle) liveStatsToggle.setAttribute("aria-pressed", "false");
   }
 
-  /* ---------- Single-owner serial lifecycle ---------- */
+  /* Live 2s STATS refresh. Default ON once the app is ready; reflects the
+   * "Live stats" toggle. Guarantees tiles fill even if the first STATS was lost. */
+  function startLivePoll() {
+    if (livePollTimer) {
+      window.clearInterval(livePollTimer);
+      livePollTimer = 0;
+    }
+    liveEnabled = true;
+    if (liveStatsToggle) liveStatsToggle.setAttribute("aria-pressed", "true");
+    livePollTimer = window.setInterval(() => {
+      if (!conActive) return;
+      sweepStalePending();
+      sendSerialCmd("STATS", { silent: true }).catch(() => {});
+    }, 2000);
+  }
+
+  /* Called when the M5 app is confirmed live (first banner, or after the
+   * reset-nudge). Clears any stale pending entries and re-sends the three
+   * bootstrap commands so ones lost in the stub are retried, then arms the
+   * 2s STATS refresh. Runs once per session. */
+  function consoleOnReady() {
+    if (!conActive || liveArmed) return;
+    liveArmed = true;
+    while (pendingQueue.length > 0) {
+      const item = pendingQueue.shift();
+      try { if (item && typeof item.reject === "function") item.reject(new Error("stale")); } catch (_) {}
+    }
+    sendSerialCmd("PING", { silent: true }).catch(() => {});
+    sendSerialCmd("STATS", { silent: true }).catch(() => {});
+    sendSerialCmd("WIFI_GET", { silent: true }).catch(() => {});
+    if (!liveEnabled) startLivePoll();
+  }
+
+  /* Mark the session live and arm the bootstrap/live-refresh once. */
+  function markLive() {
+    conLive = true;
+    consoleOnReady();
+  }
 
   /* Release any reader/writer, close the port, clear all state. */
   async function teardown() {
     stopLivePoll();
     conActive = false;
     conLive = false;
+    liveArmed = false;
     try {
       if (conReader) {
         await conReader.cancel().catch(() => {});
@@ -1244,12 +1298,14 @@
         if (!isCurrent()) return;
         if (conLive) return;                      /* app replied or banner seen */
         if (pingAttempts < 3) { tryPing(); afterPing(); return; }
-        /* all 3 attempts silent — trigger the reset nudge, then one last probe. */
+        /* all 3 attempts silent — trigger the reset nudge, then re-probe. */
         appendLog(consoleLog, "[console] no reply — resetting chip into app", "log-wr");
         hardResetViaSignals();
         window.setTimeout(() => {
           if (!isCurrent()) return;
           if (conLive) return;
+          /* reset-nudge completed: re-probe + re-send bootstrap commands */
+          consoleOnReady();
           window.setTimeout(() => {
             if (!isCurrent()) return;
             if (!conLive) {
@@ -1498,18 +1554,12 @@
       if (liveEnabled) {
         stopLivePoll();
       } else {
-        if (!serialPort) {
+        if (!conActive) {
           showToast("Connect serial console first", "warn");
           return;
         }
-        liveEnabled = true;
-        liveStatsToggle.setAttribute("aria-pressed", "true");
-        livePollTimer = window.setInterval(() => {
-          sweepStalePending();
-          if (serialPort) {
-            sendSerialCmd("STATS", { silent: true }).catch(() => {});
-          }
-        }, 2000);
+        startLivePoll();
+        sendSerialCmd("STATS", { silent: true }).catch(() => {});
       }
     });
   }
