@@ -892,6 +892,148 @@
     throw lastErr || new Error("Unable to load esptool-js 0.7.1");
   }
 
+  /* Per-board chip mapping (esptool-js CHIP_NAME -> board id). */
+  const CHIP_TO_BOARD = {
+    "ESP32-C5": "esp32c5",
+    "ESP32": "esp32",
+    "ESP32-C3": "esp32c3",
+    "ESP32-C6": "esp32c6",
+    "ESP32-S3": "esp32s3",
+  };
+  const BOARD_LABELS = {
+    esp32c5: "XIAO ESP32-C5", esp32: "ESP32", esp32c3: "ESP32-C3",
+    esp32c3o: "ESP32-C3 + OLED", esp32c6: "XIAO ESP32-C6", esp32s3: "ESP32-S3"
+  };
+  /* Currently-selected board (default: C5 to preserve the one-click flow). */
+  let selectedBoard = "esp32c5";
+
+  function detectBoardFromChip(name) {
+    if (!name) return null;
+    return CHIP_TO_BOARD[String(name).trim()] || null;
+  }
+
+  async function loadBoardManifest(boardId) {
+    const res = await fetch("firmware/" + boardId + "/manifest.json", { cache: "no-store" });
+    if (!res.ok) throw new Error("manifest for " + boardId + " HTTP " + res.status);
+    return res.json();
+  }
+
+  async function loadBoardImages(boardId) {
+    const manifest = await loadBoardManifest(boardId);
+    const fileArray = [];
+    for (let i = 0; i < manifest.flash_files.length; i += 1) {
+      const img = manifest.flash_files[i];
+      const path = "firmware/" + boardId + "/" + img.file;
+      const res = await fetch(path, { cache: "no-store" });
+      if (!res.ok) throw new Error("Failed to fetch " + path + " (HTTP " + res.status + ")");
+      const buf = await res.arrayBuffer();
+      fileArray.push({ address: parseInt(img.offset, 16), data: new Uint8Array(buf) });
+      appendLog(flashLog, "[download] " + path + " @ " + img.offset + " (" + buf.byteLength + " B)", "log-dim");
+    }
+    return { manifest, fileArray };
+  }
+
+  /* ---- Board selector + per-board specs (M7) ---- */
+  const BOARD_SPECS = {
+    esp32c5: { label: "XIAO ESP32-C5", flash: "8 MB", psram: "8 MB", usb: "native USB",
+      boot: "0x2000", cores: "1", oled: "no", hw: "shipping · tested",
+      chip: "esp32c5", files: ["bootloader.bin","partitions.bin","boot_app0.bin","app.bin","blocklist.bin"] },
+    esp32: { label: "ESP32 Dev Module", flash: "4 MB", psram: "none", usb: "UART bridge",
+      boot: "0x1000", cores: "2", oled: "no", hw: "compiles + host-tested, needs hardware sign-off",
+      chip: "esp32", files: ["bootloader.bin","partitions.bin","app.bin","blocklist.bin"] },
+    esp32c3: { label: "ESP32-C3 SuperMini", flash: "4 MB", psram: "none", usb: "native USB",
+      boot: "0x0", cores: "1", oled: "no", hw: "compiles + host-tested, needs hardware sign-off",
+      chip: "esp32c3", files: ["bootloader.bin","partitions.bin","app.bin","blocklist.bin"] },
+    esp32c3o: { label: "ESP32-C3 SuperMini + OLED", flash: "4 MB", psram: "none", usb: "native USB",
+      boot: "0x0", cores: "1", oled: "yes (SSD1306 128x64)", hw: "compiles + host-tested, needs hardware sign-off",
+      chip: "esp32c3", files: ["bootloader.bin","partitions.bin","app.bin","blocklist.bin"] },
+    esp32c6: { label: "XIAO ESP32-C6", flash: "4 MB", psram: "none", usb: "native USB",
+      boot: "0x0", cores: "1", oled: "no", hw: "compiles + host-tested, needs hardware sign-off",
+      chip: "esp32c6", files: ["bootloader.bin","partitions.bin","app.bin","blocklist.bin"] },
+    esp32s3: { label: "ESP32-S3 Dev Module", flash: "8 MB", psram: "8 MB", usb: "native USB",
+      boot: "0x0", cores: "2", oled: "no", hw: "compiles + host-tested, needs hardware sign-off",
+      chip: "esp32s3", files: ["bootloader.bin","partitions.bin","boot_app0.bin","app.bin","blocklist.bin"] },
+  };
+
+  function renderBoardSpecs(boardId) {
+    const spec = BOARD_SPECS[boardId];
+    const body = $("#boardSpecBody");
+    if (body && spec) {
+      body.innerHTML =
+        '<tr><td>' + spec.flash + '</td><td>' + spec.psram + '</td><td>' + spec.usb +
+        '</td><td><code>' + spec.boot + '</code></td><td>' + spec.cores + '</td><td>' + spec.oled +
+        '</td><td>' + spec.hw + '</td></tr>';
+    }
+    const statusEl = $("#boardStatus");
+    if (statusEl && spec) {
+      statusEl.textContent = spec.label + " — " + spec.hw + ". Chip auto-detected on Connect.";
+    }
+  }
+
+  function syncBoardSelector(boardId) {
+    selectedBoard = boardId;
+    const sel = $("#boardSelect");
+    if (sel && sel.value !== boardId) sel.value = boardId;
+    renderBoardSpecs(boardId);
+    /* Update download links + manual command + offsets table for this board. */
+    const spec = BOARD_SPECS[boardId];
+    if (spec) {
+      document.querySelectorAll("[data-dl]").forEach((a) => {
+        const file = a.getAttribute("data-dl");
+        const present = spec.files.includes(file);
+        a.style.display = present ? "" : "none";
+        const href = "firmware/" + boardId + "/" + file;
+        a.setAttribute("href", href);
+        const nameEl = a.querySelector("[data-dl-name]");
+        if (nameEl) nameEl.textContent = href;
+      });
+      const cmd = $("#manualCmd");
+      if (cmd) {
+        const off = boardOffsets(boardId);
+        let lines = ["esptool --chip " + spec.chip + " --baud 921600 write_flash -z \\"];
+        spec.files.forEach((f, i) => {
+          lines.push("  " + off[f].padEnd(8) + " firmware/" + boardId + "/" + f + (i < spec.files.length - 1 ? " \\" : ""));
+        });
+        cmd.textContent = lines.join("\n");
+      }
+      /* Per-board offsets table (bootloader/partitions/[boot_app0]/app/blocklist). */
+      const tbody = $("#offsetTableBody");
+      if (tbody) {
+        const off = boardOffsets(boardId);
+        const purpose = {
+          "bootloader.bin": "Second-stage " + spec.chip.toUpperCase() + " bootloader",
+          "partitions.bin": "Custom partition table (with blocks region)",
+          "boot_app0.bin": "otadata selector pointing at app0",
+          "app.bin": "ESP-Adblock firmware image",
+          "blocklist.bin": (boardId === "esp32c5" || boardId === "esp32s3")
+            ? "Binary hash set (87,677 domains)" : "Binary hash set (4 MB layout, ~303k capacity)"
+        };
+        tbody.innerHTML = spec.files.map((f) =>
+          "<tr><td><code>" + f + "</code></td><td><code>" + off[f] +
+          "</code></td><td>" + (f === "bootloader.bin" ? "~22 KB" : f === "app.bin" ? "~1 MB" :
+            (f === "blocklist.bin" ? ((boardId === "esp32c5" || boardId === "esp32s3") ? "701 KB" : "2.3 MB slot") : "small")) +
+          "</td><td>" + purpose[f] + "</td></tr>"
+        ).join("");
+      }
+    }
+  }
+
+  /* Bootloader/partition/app/blocklist offsets per board (from build_matrix.py CSVs). */
+  function boardOffsets(boardId) {
+    const spec = BOARD_SPECS[boardId];
+    const blocks = (boardId === "esp32c5" || boardId === "esp32s3") ? "0x210000" : "0x1B0000";
+    return {
+      "bootloader.bin": spec.boot, "partitions.bin": "0x8000",
+      "boot_app0.bin": "0xE000", "app.bin": "0x10000", "blocklist.bin": blocks
+    };
+  }
+
+  const boardSelectEl = $("#boardSelect");
+  if (boardSelectEl) {
+    boardSelectEl.addEventListener("change", () => syncBoardSelector(boardSelectEl.value));
+    syncBoardSelector(boardSelectEl.value || "esp32c5");
+  }
+
   const FLASH_IMAGES = [
     { path: "firmware/bootloader.bin", address: 0x2000 },
     { path: "firmware/partitions.bin", address: 0x8000 },
@@ -1467,23 +1609,6 @@
 
       let transport = null;
       try {
-        appendLog(flashLog, "[download] fetching 5 firmware images...", "log-ev");
-        const fileArray = [];
-        for (let i = 0; i < FLASH_IMAGES.length; i += 1) {
-          const img = FLASH_IMAGES[i];
-          const res = await fetch(img.path, { cache: "no-store" });
-          if (!res.ok) {
-            throw new Error("Failed to fetch " + img.path + " (HTTP " + res.status + ")");
-          }
-          const buf = await res.arrayBuffer();
-          fileArray.push({
-            address: img.address,
-            data: new Uint8Array(buf)
-          });
-          appendLog(flashLog, "[download] " + img.path + " (" + buf.byteLength + " B)", "log-dim");
-        }
-
-        setFlashStep("connect", ["download"]);
         appendLog(flashLog, "[esptool] loading esptool-js 0.7.1...", "log-ev");
         const mod = await loadEsptoolModule();
         const Transport = mod.Transport || (mod.default && mod.default.Transport);
@@ -1492,6 +1617,7 @@
           throw new Error("esptool-js module missing Transport or ESPLoader");
         }
 
+        setFlashStep("connect", []);
         const port = await navigator.serial.requestPort();
         transport = new Transport(port, true);
         esptoolTransport = transport;
@@ -1509,8 +1635,29 @@
         });
 
         await loader.main();
+        /* Chip autodetect: flash what the chip actually is, swapping the manifest
+         * if the user selected a different board. */
+        let boardId = selectedBoard;
+        try {
+          const chipName = loader.chip && loader.chip.CHIP_NAME ? loader.chip.CHIP_NAME : "";
+          const detected = detectBoardFromChip(chipName);
+          appendLog(flashLog, "[detect] chip: " + (chipName || "?") + " -> " + (detected || "unknown"), "log-ev");
+          if (detected && detected !== boardId) {
+            appendLog(flashLog, "[detect] selected " + BOARD_LABELS[boardId] + ", detected " +
+              BOARD_LABELS[detected] + " — using " + BOARD_LABELS[detected], "log-ev");
+            showToast("Selected " + BOARD_LABELS[boardId] + ", detected " + BOARD_LABELS[detected] +
+              " — using " + BOARD_LABELS[detected], "warn", 4200);
+            boardId = detected;
+            syncBoardSelector(boardId);
+          }
+        } catch (_) {}
+
+        setFlashStep("download", ["connect"]);
+        appendLog(flashLog, "[download] fetching " + BOARD_LABELS[boardId] + " firmware images...", "log-ev");
+        const { fileArray } = await loadBoardImages(boardId);
+
         setFlashStep("write", ["download", "connect"]);
-        appendLog(flashLog, "[write] flashing 5 partitions...", "log-ev");
+        appendLog(flashLog, "[write] flashing " + fileArray.length + " partitions...", "log-ev");
 
         await loader.writeFlash({
           fileArray,

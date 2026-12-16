@@ -421,12 +421,49 @@
               <p>Keep the antenna clear of metal enclosures and router shields, aiming for Wi-Fi RSSI better than <code>−70 dBm</code> so DNS replies stay snappy across the house.</p>
             </div>
           </div>
+
+          <h3 style="margin-top:28px">Supported boards (multi-board, M7)</h3>
+          <p class="lead">The firmware is one source tree built for six boards. <b>Only the XIAO ESP32-C5 is shipping and hardware-tested</b>; the other five compile and pass host tests and are marked <i>awaiting hardware sign-off</i>.</p>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Board</th><th>Flash</th><th>PSRAM</th><th>USB</th><th>Bootloader</th><th>OLED</th><th>Caveats</th></tr></thead>
+              <tbody>
+                <tr><td><b>XIAO ESP32-C5</b></td><td>8 MB</td><td>8 MB</td><td>native USB</td><td><code>0x2000</code></td><td>no</td><td>shipping · tested. 8 MB layout, 512-entry PSRAM cache.</td></tr>
+                <tr><td>ESP32 Dev Module</td><td>4 MB</td><td>none</td><td>UART bridge (CP210x/CH340)</td><td><code>0x1000</code></td><td>no</td><td>4 MB layout (smaller blocklist, 2.3 MB); no PSRAM → 96-entry SRAM cache; flasher uses DTR/RTS to enter bootloader.</td></tr>
+                <tr><td>ESP32-C3 SuperMini</td><td>4 MB</td><td>none</td><td>native USB-CDC</td><td><code>0x0</code></td><td>no</td><td>4 MB layout; no PSRAM → SRAM cache; USB-CDC-on-boot enabled so the console works over native USB.</td></tr>
+                <tr><td>ESP32-C3 SuperMini + OLED</td><td>4 MB</td><td>none</td><td>native USB-CDC</td><td><code>0x0</code></td><td>yes (SSD1306)</td><td>Same as C3 plus a minimal 128×64 I2C status screen (IP + blocked/queries).</td></tr>
+                <tr><td>XIAO ESP32-C6</td><td>4 MB</td><td>none</td><td>native USB-CDC</td><td><code>0x0</code></td><td>no</td><td>Wi-Fi 6; core offers only 4 MB flash; PSRAM cache is runtime-detected (SRAM fallback if absent).</td></tr>
+                <tr><td>ESP32-S3 Dev Module</td><td>8 MB</td><td>8 MB</td><td>native USB-CDC</td><td><code>0x0</code></td><td>no</td><td>8 MB layout, PSRAM cache, dual-core.</td></tr>
+              </tbody>
+            </table>
+          </div>
         </section>
 
         <section class="sec reveal" id="flash" style="--acc:var(--g)">
           <p class="eyebrow mono">// 03 · FLASH FIRMWARE</p>
           <h2>Flash from this browser tab</h2>
           <p class="lead">The browser writes all 5 binary images directly over Web Serial — works in recent Chrome, Edge, Brave, Opera, and Firefox builds with Web Serial support.</p>
+
+          <div class="card board-pick" id="boardPick">
+            <label class="field">
+              <span class="mono">SELECT YOUR BOARD</span>
+              <select id="boardSelect" class="mono">
+                <option value="esp32c5" selected>Seeed XIAO ESP32-C5 (shipping · tested)</option>
+                <option value="esp32">ESP32 Dev Module (classic · UART bridge)</option>
+                <option value="esp32c3">ESP32-C3 SuperMini</option>
+                <option value="esp32c3o">ESP32-C3 SuperMini + SSD1306 OLED</option>
+                <option value="esp32c6">Seeed XIAO ESP32-C6</option>
+                <option value="esp32s3">ESP32-S3 Dev Module</option>
+              </select>
+            </label>
+            <p class="footnote" id="boardStatus">The chip is auto-detected after Connect — if you pick the wrong board, the flasher switches to the detected chip's firmware.</p>
+            <div class="table-wrap">
+              <table id="boardSpecTable">
+                <thead><tr><th>Flash</th><th>PSRAM</th><th>USB</th><th>Bootloader</th><th>Cores</th><th>OLED</th><th>Hardware status</th></tr></thead>
+                <tbody id="boardSpecBody"></tbody>
+              </table>
+            </div>
+          </div>
 
           <div class="card toolcard" id="flasherCard">
             <div class="toolcard-head">
@@ -481,7 +518,7 @@
                   <th>Purpose</th>
                 </tr>
               </thead>
-              <tbody>
+              <tbody id="offsetTableBody">
                 <tr>
                   <td><code>bootloader.bin</code></td>
                   <td><code>0x2000</code></td>
@@ -524,39 +561,39 @@
                 <span>Copy</span>
               </button>
             </div>
-            <pre><code>esptool --chip esp32c5 --baud 921600 write_flash -z \
-  0x2000   firmware/bootloader.bin \
-  0x8000   firmware/partitions.bin \
-  0xE000   firmware/boot_app0.bin \
-  0x10000  firmware/app.bin \
-  0x210000 firmware/blocklist.bin</code></pre>
+            <pre><code id="manualCmd">esptool --chip esp32c5 --baud 921600 write_flash -z \
+  0x2000   firmware/esp32c5/bootloader.bin \
+  0x8000   firmware/esp32c5/partitions.bin \
+  0xE000   firmware/esp32c5/boot_app0.bin \
+  0x10000  firmware/esp32c5/app.bin \
+  0x210000 firmware/esp32c5/blocklist.bin</code></pre>
           </div>
 
-          <div class="dl-grid">
-            <a class="card dl-card" href="firmware/bootloader.bin" download>
+          <div class="dl-grid" id="dlGrid">
+            <a class="card dl-card" data-dl="bootloader.bin" href="firmware/esp32c5/bootloader.bin" download>
               <svg class="ico acc-ico" aria-hidden="true"><use href="#i-download"/></svg>
-              <span class="mono dl-name">firmware/bootloader.bin</span>
-              <span class="mono dl-meta">0x2000 · ~22 KB</span>
+              <span class="mono dl-name" data-dl-name>firmware/esp32c5/bootloader.bin</span>
+              <span class="mono dl-meta" data-dl-meta>0x2000</span>
             </a>
-            <a class="card dl-card" href="firmware/partitions.bin" download>
+            <a class="card dl-card" data-dl="partitions.bin" href="firmware/esp32c5/partitions.bin" download>
               <svg class="ico acc-ico" aria-hidden="true"><use href="#i-download"/></svg>
-              <span class="mono dl-name">firmware/partitions.bin</span>
-              <span class="mono dl-meta">0x8000 · 3 KB</span>
+              <span class="mono dl-name" data-dl-name>firmware/esp32c5/partitions.bin</span>
+              <span class="mono dl-meta" data-dl-meta>0x8000</span>
             </a>
-            <a class="card dl-card" href="firmware/boot_app0.bin" download>
+            <a class="card dl-card" data-dl="boot_app0.bin" href="firmware/esp32c5/boot_app0.bin" download>
               <svg class="ico acc-ico" aria-hidden="true"><use href="#i-download"/></svg>
-              <span class="mono dl-name">firmware/boot_app0.bin</span>
-              <span class="mono dl-meta">0xE000 · 8 KB</span>
+              <span class="mono dl-name" data-dl-name>firmware/esp32c5/boot_app0.bin</span>
+              <span class="mono dl-meta" data-dl-meta>0xE000</span>
             </a>
-            <a class="card dl-card" href="firmware/app.bin" download>
+            <a class="card dl-card" data-dl="app.bin" href="firmware/esp32c5/app.bin" download>
               <svg class="ico acc-ico" aria-hidden="true"><use href="#i-download"/></svg>
-              <span class="mono dl-name">firmware/app.bin</span>
-              <span class="mono dl-meta">0x10000 · ~1.06 MB</span>
+              <span class="mono dl-name" data-dl-name>firmware/esp32c5/app.bin</span>
+              <span class="mono dl-meta" data-dl-meta>0x10000</span>
             </a>
-            <a class="card dl-card" href="firmware/blocklist.bin" download>
+            <a class="card dl-card" data-dl="blocklist.bin" href="firmware/esp32c5/blocklist.bin" download>
               <svg class="ico acc-ico" aria-hidden="true"><use href="#i-download"/></svg>
-              <span class="mono dl-name">firmware/blocklist.bin</span>
-              <span class="mono dl-meta">0x210000 · 701 KB / 87,679</span>
+              <span class="mono dl-name" data-dl-name>firmware/esp32c5/blocklist.bin</span>
+              <span class="mono dl-meta" data-dl-meta>0x210000</span>
             </a>
           </div>
 
@@ -1031,6 +1068,14 @@ curl -X POST --data-binary @data/stevenblack_hosts.bin \
             <details class="acc-item">
               <summary><span>Which browsers support Web Flasher and Serial Console?</span></summary>
               <p>Both tools feature-detect <code>navigator.serial</code> live. Browsers with Web Serial enable the buttons automatically; others show the manual <code>esptool</code> fallback and direct binary downloads.</p>
+            </details>
+            <details class="acc-item">
+              <summary><span>Wrong bootloader offset / chip mismatch</span></summary>
+              <p>The flasher reads the chip's <code>CHIP_NAME</code> after Connect and switches to the detected board's firmware automatically (a banner "selected X, detected Y — using Y" appears in the log). If it doesn't, select the board manually in the <a href="#flash">board selector</a> above. Classic ESP32 needs the DTR/RTS enter-bootloader path (handled by esptool-js over the UART bridge).</p>
+            </details>
+            <details class="acc-item">
+              <summary><span>4 MB board: smaller blocklist / no PSRAM</span></summary>
+              <p>ESP32, ESP32-C3 and ESP32-C6 use the 4 MB layout (<code>custom4</code>): the <code>blocks</code> partition holds about 303k hashes (2.3 MB), and with no PSRAM the DNS cache falls back to a 96-entry SRAM LRU. ESP32-C5 / ESP32-S3 keep the full 701 KB list and the 512-entry PSRAM cache.</p>
             </details>
           </div>
         </section>

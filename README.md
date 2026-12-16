@@ -56,6 +56,34 @@ mmap'd sorted FNV-1a blocklist (≈778k domains), and a TTL-aware LRU cache in P
 > ⚠️ The sinkhole is a **2.4 GHz** STA by default. No Ethernet MAC — wired would
 > require an SPI W5500 (out of scope).
 
+### Multi-board support (M7)
+
+One source tree builds for **six boards** via `tools/build_matrix.py` (FQBN options
+are discovered from the core, not hardcoded). **Only the XIAO ESP32-C5 is shipping
+and hardware-tested**; the other five compile + pass host tests and await hardware
+sign-off.
+
+| Board id | FQBN base | Flash | PSRAM | USB | Bootloader | Cores | OLED | Status |
+|---|---|---|---|---|---|---|---|---|
+| `esp32c5` | `XIAO_ESP32C5` | 8 MB | 8 MB | native | `0x2000` | 1 | no | shipping · tested |
+| `esp32` | `esp32` | 4 MB | none | UART bridge | `0x1000` | 2 | no | needs hardware sign-off |
+| `esp32c3` | `esp32c3` | 4 MB | none | native CDC | `0x0` | 1 | no | needs hardware sign-off |
+| `esp32c3o` | `esp32c3` | 4 MB | none | native CDC | `0x0` | 1 | yes (SSD1306) | needs hardware sign-off |
+| `esp32c6` | `XIAO_ESP32C6` | 4 MB | none | native CDC | `0x0` | 1 | no | needs hardware sign-off |
+| `esp32s3` | `esp32s3` | 8 MB | 8 MB | native CDC | `0x0` | 2 | no | needs hardware sign-off |
+
+- **8 MB boards** (`esp32c5`, `esp32s3`) use `custom8.csv`: app 2 MB @0x10000,
+  `blocks` 5.94 MB @0x210000 (87,677-domain list), 512-entry PSRAM cache.
+- **4 MB boards** (`esp32`, `esp32c3`, `esp32c3o`, `esp32c6`) use `custom4.csv`:
+  single-app 1.625 MB @0x10000, `blocks` 2.31 MB @0x1B0000 (~303k capacity). No
+  PSRAM ⇒ the DNS cache falls back to a 96-entry SRAM LRU (size follows the
+  **actual detected** PSRAM at runtime).
+- **Native-USB boards** enable USB-CDC-on-boot so the serial console works; the
+  classic ESP32 uses the UART bridge (DTR/RTS bootloader entry via esptool-js).
+- Build all boards: `python3 tools/build_matrix.py` → `release/<board>/` and
+  `docs/firmware/<board>/manifest.json`; the web flasher reads the manifest and
+  auto-detects the chip after Connect.
+
 ---
 
 ## 🏗️ Architecture
