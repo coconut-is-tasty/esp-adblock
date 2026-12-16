@@ -1,0 +1,55 @@
+{
+  "board": "esp32s3",
+  "chip": "esp32s3",
+  "fqbn": "esp32:esp32:esp32s3:FlashSize=8M,PartitionScheme=custom8,CDCOnBoot=cdc,PSRAM=enabled",
+  "flash_mb": 8,
+  "psram": "enabled",
+  "usb_native": true,
+  "oled": false,
+  "bootloader_offset": "0x0",
+  "flash_files": [
+    {
+      "offset": "0x0",
+      "file": "bootloader.bin"
+    },
+    {
+      "offset": "0x8000",
+      "file": "partitions.bin"
+    },
+    {
+      "offset": "0xe000",
+      "file": "boot_app0.bin"
+    },
+    {
+      "offset": "0x10000",
+      "file": "app.bin"
+    },
+    {
+      "offset": "0x210000",
+      "file": "blocklist.bin"
+    }
+  ],
+  "partitions": [
+    {
+      "name": "nvs",
+      "offset": "0x9000",
+      "size": "0x5000"
+    },
+    {
+      "name": "otadata",
+      "offset": "0xe000",
+      "size": "0x2000"
+    },
+    {
+      "name": "app0",
+      "offset": "0x10000",
+      "size": "0x200000"
+    },
+    {
+      "name": "blocks",
+      "offset": "0x210000",
+      "size": "0x5f0000"
+    }
+  ],
+  "app_bytes": 914641
+}

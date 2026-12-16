@@ -9,6 +9,8 @@
 #include "../src/flash_upload.h"
 #include "../src/hash.h"
 #include "../src/serial_proto.h"
+#include "../src/lru.h"
+#include "../src/board_config.h"
 
 static int g_fail = 0;
 #define CHECK(cond)                                                            \
@@ -369,6 +371,59 @@ static void test_token_verbs(void) {
   CHECK(strcmp(l.args[0], "tok\"en\\x") == 0);
 }
 
+static void test_lru(void) {
+  lru_entry e[4];
+  memset(e, 0, sizeof(e));
+  uint32_t now = 1000;
+  /* alloc fills free slots in order */
+  CHECK(lru_alloc(e, 4, now) == 0);
+  e[0].in_use = 1; e[0].hash = 10; e[0].qtype = 1; e[0].expire_ms = now + 5000; e[0].last_used = 1;
+  CHECK(lru_alloc(e, 4, now) == 1);
+  e[1].in_use = 1; e[1].hash = 20; e[1].qtype = 1; e[1].expire_ms = now + 5000; e[1].last_used = 2;
+  CHECK(lru_alloc(e, 4, now) == 2);
+  e[2].in_use = 1; e[2].hash = 30; e[2].qtype = 1; e[2].expire_ms = now + 5000; e[2].last_used = 3;
+  CHECK(lru_alloc(e, 4, now) == 3);
+  e[3].in_use = 1; e[3].hash = 40; e[3].qtype = 1; e[3].expire_ms = now + 5000; e[3].last_used = 4;
+  /* full -> evict LRU (last_used smallest = index 0) */
+  CHECK(lru_alloc(e, 4, now) == 0);
+  /* touch index 1 so it becomes most-recently-used, then evict */
+  lru_touch(e, 4, 1, 99);
+  e[1].last_used = 99;
+  CHECK(lru_alloc(e, 4, now) == 0); /* index 0 still LRU */
+  /* find: expired entries are skipped */
+  CHECK(lru_find(e, 4, 10, 1, now) == 0);
+  CHECK(lru_find(e, 4, 20, 1, now) == 1);
+  e[1].expire_ms = now - 1;
+  CHECK(lru_find(e, 4, 20, 1, now) == -1); /* expired */
+  CHECK(e[1].in_use == 0);
+  /* no-psram sizing: 512 with PSRAM, 96 without */
+  CHECK(board_cache_entries_for(8u * 1024u * 1024u) == 512);
+  CHECK(board_cache_entries_for(0) == 96);
+}
+
+static void test_board_config(void) {
+  const board_spec *c5 = board_get(BOARD_ESP32C5);
+  CHECK(c5 && c5->usb_native && c5->psram_expected && c5->bootloader_offset == 0x2000);
+  CHECK(c5->flash_bytes == 8u * 1024u * 1024u);
+  const board_spec *e32 = board_get(BOARD_ESP32);
+  CHECK(e32 && !e32->usb_native && e32->bootloader_offset == 0x1000);
+  CHECK(e32->flash_bytes == 4u * 1024u * 1024u);
+  const board_spec *c3 = board_get(BOARD_ESP32C3);
+  CHECK(c3 && c3->usb_native && c3->bootloader_offset == 0x0 && !c3->oled_present);
+  const board_spec *c3o = board_get(BOARD_ESP32C3O);
+  CHECK(c3o && c3o->oled_present && c3o->oled_sda >= 0 && c3o->oled_scl >= 0);
+  const board_spec *c6 = board_get(BOARD_ESP32C6);
+  CHECK(c6 && c6->usb_native && c6->bootloader_offset == 0x0);
+  const board_spec *s3 = board_get(BOARD_ESP32S3);
+  CHECK(s3 && s3->usb_native && s3->psram_expected && s3->bootloader_offset == 0x0);
+  CHECK(s3->flash_bytes == 8u * 1024u * 1024u);
+  /* id mapping */
+  CHECK(board_id_from_string("esp32c3o") == BOARD_ESP32C3O);
+  CHECK(board_id_from_string("nope") == BOARD_UNKNOWN);
+  /* default selected board (built without ESPBOARD_ID -> esp32c5) */
+  CHECK(board_selected() == board_get(BOARD_ESP32C5));
+}
+
 int main(void) {
   printf("== test_fnv_parity ==\n");
   test_fnv_parity();
@@ -392,6 +447,10 @@ int main(void) {
   test_canary_exclude();
   printf("== test_token_verbs ==\n");
   test_token_verbs();
+  printf("== test_lru ==\n");
+  test_lru();
+  printf("== test_board_config ==\n");
+  test_board_config();
   if (g_fail) {
     printf("\n%d CHECK(S) FAILED\n", g_fail);
     return 1;

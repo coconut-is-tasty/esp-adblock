@@ -1,9 +1,35 @@
-# esp-adblock board menu override for esp32:esp32:XIAO_ESP32C5 (core 3.3.12).
-# Install BOTH this file (as boards.local.txt) and custom8.csv (into tools/partitions/)
-# inside the core, then RESTART the Arduino IDE / arduino-cli daemon.
+# esp-adblock board menu overrides (core 3.3.12), multi-board (M7).
+# Install this file as boards.local.txt (next to boards.txt) and copy custom8.csv +
+# custom4.csv into the core's tools/partitions/, then restart the Arduino IDE /
+# arduino-cli daemon.
 #
-# Adds a "Custom 8MB (2MB app / 5.9MB blocks)" PartitionScheme entry.
-# Mirrors the extra keys used by the stock default_8MB scheme.
+# 8 MB boards (custom8): 2 MB app slot @0x10000, blocks 0x210000 (5.94 MB)
+# 4 MB boards (custom4): single-app 1.625 MB @0x10000, blocks 0x1B0000 (2.31 MB)
+#
+# 8 MB: esp32c5 (XIAO_ESP32C5), esp32s3 (esp32s3)
+# 4 MB: esp32 (esp32), esp32c3 + esp32c3o (esp32c3), esp32c6 (XIAO_ESP32C6)
+
+# --- esp32c5: XIAO_ESP32C5 (8 MB) ---
 XIAO_ESP32C5.menu.PartitionScheme.custom8=Custom 8MB (2MB app / 5.9MB blocks)
 XIAO_ESP32C5.menu.PartitionScheme.custom8.build.partitions=custom8
 XIAO_ESP32C5.menu.PartitionScheme.custom8.upload.maximum_size=2097152
+
+# --- esp32s3: esp32s3 (8 MB) ---
+esp32s3.menu.PartitionScheme.custom8=Custom 8MB (2MB app / 5.9MB blocks)
+esp32s3.menu.PartitionScheme.custom8.build.partitions=custom8
+esp32s3.menu.PartitionScheme.custom8.upload.maximum_size=2097152
+
+# --- esp32: esp32 (4 MB) ---
+esp32.menu.PartitionScheme.custom4=Custom 4MB (1.6MB app / 2.3MB blocks)
+esp32.menu.PartitionScheme.custom4.build.partitions=custom4
+esp32.menu.PartitionScheme.custom4.upload.maximum_size=1703936
+
+# --- esp32c3 (+ esp32c3o): esp32c3 (4 MB) ---
+esp32c3.menu.PartitionScheme.custom4=Custom 4MB (1.6MB app / 2.3MB blocks)
+esp32c3.menu.PartitionScheme.custom4.build.partitions=custom4
+esp32c3.menu.PartitionScheme.custom4.upload.maximum_size=1703936
+
+# --- esp32c6: XIAO_ESP32C6 (4 MB, core offers only 4M) ---
+XIAO_ESP32C6.menu.PartitionScheme.custom4=Custom 4MB (1.6MB app / 2.3MB blocks)
+XIAO_ESP32C6.menu.PartitionScheme.custom4.build.partitions=custom4
+XIAO_ESP32C6.menu.PartitionScheme.custom4.upload.maximum_size=1703936

@@ -15,7 +15,6 @@
 #include <WiFi.h>
 #include <esp_heap_caps.h>
 #include <esp_partition.h>
-#include <esp_psram.h>
 #include <esp_task_wdt.h>
 #include <esp_wifi.h>
 
@@ -32,6 +31,10 @@
 #include "src/tcp_relay.h"
 #include "src/upload_token.h"
 #include "src/wifi_creds.h"
+#include "src/board_config.h"
+#if defined(ESPBOARD_OLED)
+#include "src/oled.h"
+#endif
 
 /* ---- Hardening configuration ---- */
 #define WDT_TIMEOUT_S 30
@@ -242,7 +245,30 @@ void setup() {
   wdt_cfg.trigger_panic = true;
   esp_task_wdt_init(&wdt_cfg);
   esp_task_wdt_add(NULL); /* subscribe the current (loop) task */
-  Serial.printf("[ready] esp-adblock serving UDP:53 + TCP:53, admin :8080\n");
+#if defined(ESPBOARD_OLED)
+  {
+    const board_spec *bs = board_selected();
+    if (bs->oled_present) {
+      oled_init(bs->oled_sda, bs->oled_scl);
+      /* Low-priority OLED render task: reads a stats snapshot, never holds the
+       * lookup mutex, so it cannot affect DNS latency. */
+      xTaskCreatePinnedToCore(
+          [](void *) {
+            for (;;) {
+              dns_stats s;
+              dns_server_stats(&s);
+              char ip[24];
+              snprintf(ip, sizeof(ip), "%s", WiFi.localIP().toString().c_str());
+              oled_show_status(ip, (unsigned)s.blocked, (unsigned)s.queries);
+              vTaskDelay(pdMS_TO_TICKS(1000));
+            }
+          },
+          "oled", 2048, nullptr, 1, nullptr, tskNO_AFFINITY);
+    }
+  }
+#endif
+  Serial.printf("[ready] esp-adblock serving UDP:53 + TCP:53, admin :8080 (board=%s)\n",
+                board_selected_id());
 }
 
 /* Non-blocking >5s BOOT-hold detector: forces provisioning at runtime. */

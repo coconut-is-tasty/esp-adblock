@@ -1,0 +1,46 @@
+{
+  "board": "esp32c3o",
+  "chip": "esp32c3",
+  "fqbn": "esp32:esp32:esp32c3:FlashSize=4M,PartitionScheme=custom4,CDCOnBoot=cdc",
+  "flash_mb": 4,
+  "psram": null,
+  "usb_native": true,
+  "oled": true,
+  "bootloader_offset": "0x0",
+  "flash_files": [
+    {
+      "offset": "0x0",
+      "file": "bootloader.bin"
+    },
+    {
+      "offset": "0x8000",
+      "file": "partitions.bin"
+    },
+    {
+      "offset": "0x10000",
+      "file": "app.bin"
+    },
+    {
+      "offset": "0x1b0000",
+      "file": "blocklist.bin"
+    }
+  ],
+  "partitions": [
+    {
+      "name": "nvs",
+      "offset": "0x9000",
+      "size": "0x5000"
+    },
+    {
+      "name": "app0",
+      "offset": "0x10000",
+      "size": "0x1a0000"
+    },
+    {
+      "name": "blocks",
+      "offset": "0x1b0000",
+      "size": "0x250000"
+    }
+  ],
+  "app_bytes": 1034981
+}

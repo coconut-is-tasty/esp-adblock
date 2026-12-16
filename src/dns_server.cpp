@@ -20,6 +20,8 @@
 #include "hash.h"
 #include "tcp_relay.h"
 #include "admin_http.h"
+#include "board_config.h"
+#include "lru.h"
 
 #include <string.h>
 
@@ -30,7 +32,6 @@
 #define UPSTREAM_PORT 53
 #define UDP_BUF_SIZE  1500
 #define PENDING_SLOTS 128
-#define CACHE_ENTRIES 512          /* LRU cache, raw response bytes (<= 512B each) */
 #define CACHE_MAX_PKT 512
 #define REPLY_TTL     60
 #define CACHE_MIN_TTL 5            /* floor: never cache shorter than this (s) */
@@ -49,17 +50,14 @@ typedef struct {
 } pending_slot;
 
 typedef struct {
-    uint64_t hash;          /* query name hash (normalized) + type packed */
-    uint16_t qtype;
-    uint32_t expire_ms;
+    lru_entry lru;                 /* eviction index (pure C helper operates on this) */
     uint16_t len;
     uint8_t  data[CACHE_MAX_PKT];
-    uint8_t  in_use;
-    uint32_t last_used;
 } cache_entry;
 
 static pending_slot g_pending[PENDING_SLOTS];
-static cache_entry *g_cache = NULL;   /* allocated in PSRAM (or SRAM fallback) */
+static cache_entry *g_cache = NULL;   /* allocated in PSRAM if present, else internal SRAM */
+static size_t g_cache_n = 0;          /* 512 with PSRAM, 96 without */
 static uint32_t g_lru_clock = 0;
 
 static int s_sock_client = -1;  /* listens on :53 */
@@ -100,30 +98,22 @@ static uint16_t next_wire_id(void) {
 }
 
 /* ---------- Cache ---------- */
+/* Thin adapter over the pure-C LRU helpers (lru.c): the entry array is a flat
+ * array of cache_entry; lru_* operate on the embedded lru_entry at offset 0. */
 static cache_entry *cache_find(uint64_t hash, uint16_t qtype) {
-    if (!g_cache) return NULL;
+    if (!g_cache || g_cache_n == 0) return NULL;
     uint32_t now = millis();
-    for (int i = 0; i < CACHE_ENTRIES; i++) {
-        cache_entry *c = &g_cache[i];
-        if (!c->in_use) continue;
-        if ((int32_t)(now - c->expire_ms) >= 0) { c->in_use = 0; continue; }
-        if (c->hash == hash && c->qtype == qtype) {
-            c->last_used = ++g_lru_clock;
-            return c;
-        }
-    }
-    return NULL;
+    int idx = lru_find((lru_entry *)g_cache, g_cache_n, hash, qtype, now);
+    if (idx < 0) return NULL;
+    g_cache[idx].lru.last_used = ++g_lru_clock;
+    return &g_cache[idx];
 }
 
 static cache_entry *cache_alloc(void) {
-    if (!g_cache) return NULL;
-    cache_entry *victim = NULL;
-    for (int i = 0; i < CACHE_ENTRIES; i++) {
-        cache_entry *c = &g_cache[i];
-        if (!c->in_use) return c;
-        if (!victim || c->last_used < victim->last_used) victim = c;
-    }
-    return victim;
+    if (!g_cache || g_cache_n == 0) return NULL;
+    int idx = lru_alloc((lru_entry *)g_cache, g_cache_n, millis());
+    if (idx < 0) return NULL;
+    return &g_cache[idx];
 }
 
 /* ---------- Socket setup ---------- */
@@ -131,18 +121,28 @@ int dns_server_init(void) {
     memset(&g_stats, 0, sizeof(g_stats));
     memset(g_pending, 0, sizeof(g_pending));
 
-    /* LRU cache in PSRAM (falls back to internal SRAM if PSRAM unavailable). */
-    const size_t cache_bytes = sizeof(cache_entry) * CACHE_ENTRIES;
-    g_cache = (cache_entry *)heap_caps_malloc(cache_bytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    /* Cache size follows the ACTUAL detected PSRAM (runtime, not the flag):
+     *   PSRAM present -> 512 entries in PSRAM (C5/S3 unchanged)
+     *   no PSRAM      -> 96 entries from internal SRAM (bounded ~50 KB) */
+    uint32_t psram_bytes = psramFound() ? (uint32_t)ESP.getPsramSize() : 0u;
+    g_cache_n = board_cache_entries_for(psram_bytes);
+    const size_t cache_bytes = sizeof(cache_entry) * g_cache_n;
     const char *cache_where = "PSRAM";
+    if (psram_bytes > 0) {
+        g_cache = (cache_entry *)heap_caps_malloc(cache_bytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    }
     if (!g_cache) {
-        g_cache = (cache_entry *)heap_caps_malloc(cache_bytes, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+        if (!g_cache_n) g_cache_n = board_cache_entries_for(0);
+        const size_t sram_bytes = sizeof(cache_entry) * g_cache_n;
+        g_cache = (cache_entry *)heap_caps_malloc(sram_bytes, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
         cache_where = "SRAM";
     }
     if (g_cache) {
-        memset(g_cache, 0, cache_bytes);
-        Serial.printf("[cache] %d entries x %u B = %u B in %s\n", CACHE_ENTRIES,
-                      (unsigned)sizeof(cache_entry), (unsigned)cache_bytes, cache_where);
+        memset(g_cache, 0, sizeof(cache_entry) * g_cache_n);
+        Serial.printf("[cache] %u entries x %u B = %u B in %s (psram=%u)\n",
+                      (unsigned)g_cache_n, (unsigned)sizeof(cache_entry),
+                      (unsigned)(sizeof(cache_entry) * g_cache_n), cache_where,
+                      (unsigned)psram_bytes);
     } else {
         Serial.println("[cache] allocation FAILED; running uncached");
     }
@@ -304,13 +304,13 @@ static void handle_upstream(const uint8_t *buf, size_t len) {
         if (ttl_s > CACHE_MAX_TTL) ttl_s = CACHE_MAX_TTL;
         cache_entry *ce = cache_alloc();
         if (ce) {
-            ce->hash = h;
-            ce->qtype = q.qtype;
-            ce->expire_ms = millis() + (ttl_s * 1000u);
+            ce->lru.hash = h;
+            ce->lru.qtype = q.qtype;
+            ce->lru.expire_ms = millis() + (ttl_s * 1000u);
             ce->len = (uint16_t)len;
             memcpy(ce->data, reply, len);
-            ce->in_use = 1;
-            ce->last_used = ++g_lru_clock;
+            ce->lru.in_use = 1;
+            ce->lru.last_used = ++g_lru_clock;
         }
     }
     ps->in_use = 0;
