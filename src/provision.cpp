@@ -7,6 +7,7 @@
 #include <esp_wifi.h>
 
 #include "serial_cmd.h"
+#include "upload_token.h"
 #include "wifi_creds.h"
 
 #include <lwip/inet.h>
@@ -57,6 +58,9 @@ static const char PROV_PAGE[] PROGMEM =
     "placeholder=\"255.255.255.0\"></div>"
     "<div></div>"
     "</div>"
+    "<label>Upload token (optional, blank = keep/generated)</label>"
+    "<input type=\"text\" name=\"token\" maxlength=\"64\" "
+    "placeholder=\"leave blank to keep current\">"
     "<button type=\"submit\">Save &amp; connect</button>"
     "</form></body></html>";
 
@@ -348,6 +352,18 @@ void provision_run(void) {
         serve_page(fd, 400, "Bad Request");
         close(fd);
         continue;
+      }
+
+      /* Optional upload token: blank = keep current/generated. */
+      char tokfield[128];
+      if (form_get(body, blen, "token", tokfield, sizeof(tokfield)) &&
+          tokfield[0] != '\0') {
+        if (!upload_token_set(tokfield)) {
+          serve_page(fd, 400, "Bad Request");
+          close(fd);
+          continue;
+        }
+        Serial.println("[prov] upload token updated");
       }
 
       Serial.printf("[prov] got SSID '%s' (%s), connecting...\n", c.ssid,

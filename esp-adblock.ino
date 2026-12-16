@@ -30,6 +30,7 @@
 #include "src/provision.h"
 #include "src/serial_cmd.h"
 #include "src/tcp_relay.h"
+#include "src/upload_token.h"
 #include "src/wifi_creds.h"
 
 /* ---- Hardening configuration ---- */
@@ -180,9 +181,15 @@ void setup() {
   g_boot_ms = millis();
   serial_cmd_init();
   Serial.println();
-  Serial.println("=== esp-adblock M5 (XIAO ESP32-C5) ===");
+  Serial.println("=== esp-adblock M6 (XIAO ESP32-C5) ===");
   Serial.printf("[sys] cores=%d freq=%u MHz\n", ESP.getChipCores(),
                 (unsigned)ESP.getCpuFreqMHz());
+
+  /* Per-device upload token: load from NVS (generate+print once on first boot). */
+  {
+    char tok[UPLOAD_TOKEN_MAX + 1];
+    upload_token_init(tok, sizeof(tok));
+  }
 
   report_psram("boot");
   report_partitions();

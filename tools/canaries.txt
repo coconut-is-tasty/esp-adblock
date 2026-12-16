@@ -1,0 +1,18 @@
+# canaries.txt - starter anti-adblock canary exclusion list for esp-adblock.
+#
+# These are first-party "adblock-wall detector" domains: when a site's canary is
+# blocked, the site shows a nag wall ("disable your ad blocker") or serves empty
+# content. Excluding them lets the page render while ESP-Adblock keeps blocking
+# real third-party ad hosts.
+#
+# Suffix-matched: excluding `example.com` also excludes `sub.example.com`.
+# Pass to the generator with:
+#     python3 tools/make_blocklist.py --fetch --exclude tools/canaries.txt
+#
+# One domain per line; '#' comments ignored.
+
+# Commonly seen adblock-detection / anti-adblock canary hosts
+blockadblock.com
+detectadblock.com
+fundingchoicesmessages.google.com
+adblockdetect.2ad.com

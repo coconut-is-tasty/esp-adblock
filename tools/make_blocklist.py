@@ -24,7 +24,7 @@ cached to disk and reused; use --refresh to force a re-download.
 
 Usage:
     python3 tools/make_blocklist.py [--input FILE | --fetch] [--out blocklist.bin]
-                                    [--refresh]
+                                    [--refresh] [--exclude LISTFILE]
 """
 import argparse
 import os
@@ -126,6 +126,43 @@ def fetch(url: str, refresh: bool, insecure: bool = False) -> str:
     return CACHE_PATH
 
 
+def load_domains(path: str):
+    names = set()
+    with open(path, "r", encoding="utf-8", errors="replace") as f:
+        for line in f:
+            d = parse_domain(line)
+            if d:
+                names.add(d)
+    return names
+
+
+def load_exclude(path: str):
+    """Load an exclusion (canary) list: one domain per line; comments allowed."""
+    out = set()
+    with open(path, "r", encoding="utf-8", errors="replace") as f:
+        for line in f:
+            line = line.split("#", 1)[0].strip()
+            if not line:
+                continue
+            name = normalize(line.split()[0])
+            if name and "." in name:
+                out.add(name)
+    return out
+
+
+def is_excluded(name: str, excl: set) -> bool:
+    """Suffix-match: exclude if `name` equals a canary or is a subdomain of one."""
+    if not excl:
+        return False
+    labels = name.split(".")
+    # walk suffix labels: a.b.c -> a.b.c, b.c, c (never match bare TLDs unless listed)
+    for i in range(len(labels) - 1):
+        cand = ".".join(labels[i:])
+        if cand in excl:
+            return True
+    return False
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--input", help="hosts/plain file to parse")
@@ -133,6 +170,7 @@ def main() -> int:
     ap.add_argument("--refresh", action="store_true", help="force re-download")
     ap.add_argument("--insecure", action="store_true",
                     help="skip TLS verification for the download (framework Python without CA certs)")
+    ap.add_argument("--exclude", help="file of domains to skip (suffix-matched, e.g. canaries.txt)")
     ap.add_argument("--out", default="blocklist.bin")
     args = ap.parse_args()
 
@@ -148,12 +186,14 @@ def main() -> int:
         else:
             path = fetch(DEFAULT_URL, False)
 
-    names = set()
-    with open(path, "r", encoding="utf-8", errors="replace") as f:
-        for line in f:
-            d = parse_domain(line)
-            if d:
-                names.add(d)
+    names = load_domains(path)
+    total_names = len(names)
+    excl = load_exclude(args.exclude) if args.exclude else set()
+    if excl:
+        kept = {n for n in names if not is_excluded(n, excl)}
+        dropped = total_names - len(kept)
+        print("[exclude] %d canary rules, %d input domains excluded" % (len(excl), dropped))
+        names = kept
 
     hashes = sorted({fnv1a64(n.encode("ascii")) for n in names})
     count = len(hashes)

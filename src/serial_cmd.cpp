@@ -8,6 +8,7 @@
 #include "dns_server.h"
 #include "serial_proto.h"
 #include "tcp_relay.h"
+#include "upload_token.h"
 #include "wifi_creds.h"
 
 #include <string.h>
@@ -183,6 +184,29 @@ static void cmd_reboot(void) {
     ESP.restart();
 }
 
+static void cmd_token_get(void) {
+    char tok[UPLOAD_TOKEN_MAX + 1];
+    if (!upload_token_get(tok, sizeof(tok))) {
+        resp_ok("none");
+        return;
+    }
+    char q[2 * UPLOAD_TOKEN_MAX + 4];
+    if (!sp_quote(q, sizeof(q), tok)) { resp_err("token_format"); return; }
+    char out[200];
+    const char *kv[][2] = {{"token", q}};
+    if (proto_format_resp(out, sizeof(out), "OK", kv, 1))
+        Serial.println(out);
+    else
+        resp_err("token_format");
+}
+
+static void cmd_token_set(const sp_line *l) {
+    if (l->argc != 1) { resp_err("need 1 arg: token"); return; }
+    if (!sp_valid_token(l->args[0])) { resp_err("token_length"); return; }
+    if (!upload_token_set(l->args[0])) { resp_err("nvs_write"); return; }
+    resp_ok("saved");
+}
+
 /* Dispatch a fully parsed line. */
 static void dispatch(const sp_line *l) {
     switch (l->id) {
@@ -193,6 +217,8 @@ static void dispatch(const sp_line *l) {
     case SP_CMD_WIFI_SET_STATIC: cmd_wifi_set_static(l); break;
     case SP_CMD_WIFI_CLEAR: cmd_wifi_clear(); break;
     case SP_CMD_REBOOT: cmd_reboot(); break;
+    case SP_CMD_TOKEN_GET: cmd_token_get(); break;
+    case SP_CMD_TOKEN_SET: cmd_token_set(l); break;
     default:
         Serial.printf("ERR unknown_cmd %s\n", l->verb[0] ? l->verb : "?");
         break;

@@ -1,0 +1,61 @@
+esp-adblock v1.0.0 — flash instructions
+=======================================
+
+Files in this package (write them to these offsets):
+
+  0x2000    bootloader.bin     ESP32-C5 RISC-V bootloader (NOT 0x0)
+  0x8000    partitions.bin     custom8 partition table
+  0xE000    boot_app0.bin      otadata (boot ota_0)
+  0x10000   app.bin            the application (2 MB slot)
+  0x210000  blocklist.bin      the blocks data partition (mmap'd at boot)
+
+1) Command-line flash (esptool):
+
+   esptool --chip esp32c5 --port <PORT> write_flash \
+     0x2000 bootloader.bin 0x8000 partitions.bin 0xE000 boot_app0.bin \
+     0x10000 app.bin 0x210000 blocklist.bin
+
+   <PORT> examples:  macOS /dev/cu.usbmodem*  ·  Linux /dev/ttyACM0  ·  Windows COMx
+   Use a USB-C DATA cable (not charge-only).
+
+2) Browser flash (no toolchain):
+
+   https://coconut-is-tasty.github.io/esp-adblock/  ->  "Flash device"
+
+3) After flashing — connect to Wi-Fi (no credentials are baked in):
+
+   Path 1 (desk): open the Serial Console on the site, Connect, then Set Wi-Fi.
+   Path 2 (phone): join the open hotspot "esp-adblock-setup", open http://192.168.4.1,
+                   enter your 2.4 GHz Wi-Fi name + password, submit.
+
+   The board joins your LAN. Find its IP in the serial log / router list, then point
+   your router's LAN/DHCP DNS (option 6) at that IP.
+
+4) Upload token (/upload auth):
+
+   On first boot the board generates a random 16-hex upload token, stores it in NVS,
+   and prints it once in the serial boot log:
+
+     [cfg] generated upload token: 3f9a2c7d1e4b6a80
+
+   Read or change it from the Serial Console (TOKEN_GET / TOKEN_SET "<t>"), or use it
+   in the header:   X-Blocklist-Token: <token>
+
+5) Swap the blocklist over the air (optional):
+
+   curl -X POST --data-binary @blocklist.bin \
+        -H 'X-Blocklist-Token: <your-token>' \
+        http://<device-ip>:8080/upload
+
+6) Check it works:
+
+   curl http://<device-ip>:8080/stats
+   dig @<device-ip> doubleclick.net +short     # -> 0.0.0.0
+   dig @<device-ip> example.com +short         # -> real IP
+
+Notes:
+- IPv6 RA/DHCPv6 DNS, Android Private DNS and browser DoH bypass DNS blocking —
+  disable them or point them at the board.
+- Same-origin ads (YouTube/Twitch/Spotify) are not blockable by DNS; use uBlock Origin.
+- If your device's IP collides with another on your LAN, give the board a static IP
+  outside the DHCP pool via the console or the setup form.

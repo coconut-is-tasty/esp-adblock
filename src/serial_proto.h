@@ -10,6 +10,8 @@
  *   WIFI_SET_STATIC "<ssid>" "<pass>" <ip> <gw> <mask>
  *   WIFI_CLEAR
  *   REBOOT
+ *   TOKEN_GET
+ *   TOKEN_SET "<token>"
  *
  * Tokens are separated by one or more spaces/tabs. Tokens may be
  * double-quoted, in which case they may contain spaces and the escapes
@@ -39,6 +41,8 @@ typedef enum {
     SP_CMD_WIFI_SET_STATIC,
     SP_CMD_WIFI_CLEAR,
     SP_CMD_REBOOT,
+    SP_CMD_TOKEN_GET,
+    SP_CMD_TOKEN_SET,
 } sp_cmd_id;
 
 typedef enum {
@@ -95,6 +99,9 @@ size_t proto_format_resp(char *buf, size_t cap, const char *prefix,
  * NUL, or 0 on overflow.
  */
 size_t sp_quote(char *out, size_t cap, const char *in);
+
+/* 1 if `s` is a valid upload token (length 8..64), else 0. */
+int sp_valid_token(const char *s);
 
 #ifdef __cplusplus
 }

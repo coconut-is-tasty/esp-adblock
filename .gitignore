@@ -19,6 +19,10 @@ data/
 blocklist.bin
 !docs/firmware/blocklist.bin
 
+# --- v1.0.0 release package (binaries + dated blocklist are published) ---
+!release/*.bin
+!release/blocklist-*.bin
+
 # --- local secrets (never commit real Wi-Fi creds) ---
 secrets.h
 

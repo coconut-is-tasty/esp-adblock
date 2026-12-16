@@ -840,6 +840,10 @@
   const staticMask = $("#staticMask");
   const rawCmdForm = $("#rawCmdForm");
   const rawCmdInput = $("#rawCmdInput");
+  const tokenInput = $("#tokenInput");
+  const tokenReveal = $("#tokenReveal");
+  const tokenSave = $("#tokenSave");
+  const tokenGet = $("#tokenGet");
 
   const stIp = $("#stIp");
   const stQueries = $("#stQueries");
@@ -1000,6 +1004,18 @@
     }
   }
 
+  /* TOKEN_GET response: OK token="<t>" */
+  function applyTokenPayload(payload) {
+    const kv = parseKvPairs(payload);
+    if (kv.token !== undefined && tokenInput) {
+      tokenInput.value = kv.token;
+      if (tokenInput.type === "password") {
+        /* show briefly that it loaded */
+        showToast("Upload token loaded", "ok", 1800);
+      }
+    }
+  }
+
   function sweepStalePending() {
     const cutoff = Date.now() - 5000;
     while (pendingQueue.length > 0 && pendingQueue[0].ts < cutoff) {
@@ -1045,6 +1061,8 @@
 
       if (body.includes("queries=") && body.includes("blocked=")) {
         setStats(parseKvPairs(body));
+      } else if (body.includes("token=")) {
+        applyTokenPayload(body);
       } else if (body.includes("ssid=") || body === "none") {
         applyWifiPayload(body);
       } else if (body === "pong") {
@@ -1636,6 +1654,29 @@
       if (!cmd) return;
       rawCmdInput.value = "";
       sendSerialCmd(cmd).catch(() => {});
+    });
+  }
+
+  /* Upload token row: masked value + Reveal + Load + Save (TOKEN_GET / TOKEN_SET) */
+  if (tokenReveal && tokenInput) {
+    tokenReveal.addEventListener("click", () => {
+      const showing = tokenInput.type === "text";
+      tokenInput.type = showing ? "password" : "text";
+      tokenReveal.textContent = showing ? "Reveal" : "Hide";
+      tokenReveal.setAttribute("aria-pressed", showing ? "false" : "true");
+    });
+  }
+  if (tokenGet) {
+    tokenGet.addEventListener("click", () => { sendSerialCmd("TOKEN_GET").catch(() => {}); });
+  }
+  if (tokenSave && tokenInput) {
+    tokenSave.addEventListener("click", () => {
+      const t = tokenInput.value.trim();
+      if (t.length < 8 || t.length > 64) {
+        showToast("Token must be 8–64 characters", "err");
+        return;
+      }
+      sendSerialCmd('TOKEN_SET "' + escapeQuoted(t) + '"').catch(() => {});
     });
   }
 })();

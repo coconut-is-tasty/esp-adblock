@@ -69,3 +69,20 @@ int blocklist_lookup_suffix(const uint64_t *table, size_t count, const char *qna
     }
     return 0;
 }
+
+int blocklist_is_excluded(const char *const *canaries, size_t count,
+                          const char *qname) {
+    if (!canaries || count == 0 || !qname) return 0;
+    size_t qlen = strlen(qname);
+    for (size_t i = 0; i < count; i++) {
+        const char *c = canaries[i];
+        if (!c || !*c) continue;
+        size_t clen = strlen(c);
+        if (qlen == clen && strcmp(qname, c) == 0) return 1;
+        /* subdomain: qname ends with "." + c */
+        if (qlen > clen + 1 && qname[qlen - clen - 1] == '.' &&
+            strcmp(qname + qlen - clen, c) == 0)
+            return 1;
+    }
+    return 0;
+}

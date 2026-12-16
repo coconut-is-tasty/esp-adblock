@@ -12,7 +12,15 @@ sp_cmd_id sp_lookup_verb(const char *verb) {
     if (strcmp(verb, "WIFI_SET_STATIC") == 0) return SP_CMD_WIFI_SET_STATIC;
     if (strcmp(verb, "WIFI_CLEAR") == 0) return SP_CMD_WIFI_CLEAR;
     if (strcmp(verb, "REBOOT") == 0) return SP_CMD_REBOOT;
+    if (strcmp(verb, "TOKEN_GET") == 0) return SP_CMD_TOKEN_GET;
+    if (strcmp(verb, "TOKEN_SET") == 0) return SP_CMD_TOKEN_SET;
     return SP_CMD_UNKNOWN;
+}
+
+int sp_valid_token(const char *s) {
+    if (!s) return 0;
+    size_t n = strlen(s);
+    return (n >= 8 && n <= 64) ? 1 : 0;
 }
 
 static int is_space(char c) { return c == ' ' || c == '\t'; }

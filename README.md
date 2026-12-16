@@ -7,6 +7,12 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](#-license)
 [![Platform: ESP32-C5](https://img.shields.io/badge/Platform-ESP32--C5-blue.svg)](#-hardware-requirements)
 [![Framework: Arduino / ESP-IDF](https://img.shields.io/badge/Framework-Arduino%20%2F%20ESP--IDF-green.svg)](#-architecture)
+[![Live site](https://img.shields.io/badge/site-coconut--is--tasty.github.io%2Fesp--adblock-brightgreen.svg)](https://coconut-is-tasty.github.io/esp-adblock/)
+[![In-browser flasher](https://img.shields.io/badge/flasher-in--browser-00b0ff.svg)](https://coconut-is-tasty.github.io/esp-adblock/#install)
+[![M5 serial console](https://img.shields.io/badge/M5-serial%20console-00e676.svg)](https://coconut-is-tasty.github.io/esp-adblock/#console)
+
+**🌐 Live site & browser flasher: <https://coconut-is-tasty.github.io/esp-adblock/>** —
+flash, configure and monitor the board from one browser tab.
 
 **A from-scratch DNS sinkhole for the Seeed XIAO ESP32-C5.** No dnsmasq, no Pi-hole,
 no third-party libraries, no TLS bloat. One non-blocking `select()` loop, an
@@ -285,6 +291,7 @@ esp-adblock/
     tcp_relay.[ch]/.cpp   device glue: TCP:53 relay (bounded, non-blocking)
     admin_http.[ch]/.cpp  device glue: :8080 /stats + /upload + /reset-wifi
     wifi_creds.[ch]/.cpp  device glue: NVS Wi-Fi credential store
+    upload_token.[ch]/.cpp  device glue: per-device NVS upload token (cfg/token)
     provision.[ch]/.cpp   device glue: soft-AP + :80 setup page
   tools/
     gen_embedded.py       seed → embedded_list.c        (stdlib)
@@ -294,6 +301,26 @@ esp-adblock/
   tests/test_host.c
   Makefile
 ```
+
+---
+
+## 📝 Release Notes
+
+### v1.0.0 (M6)
+- **Per-device upload token** — moved from a compile-time default to NVS
+  (`cfg/token`); generated as a random 16-hex token on first boot and printed once
+  in the boot log. `/upload` authenticates against the NVS token (the
+  compile-time `ESPHOLE_UPLOAD_TOKEN` is only a last-resort fallback). New serial
+  verbs `TOKEN_GET` / `TOKEN_SET` plus an Upload-token row in the web console.
+- **Canary exclusion** — `tools/make_blocklist.py --exclude FILE` skips
+  suffix-matched canary domains so anti-adblock nag walls don't fire. Starter list
+  `tools/canaries.txt` and how-to in `docs/CANARIES.md`.
+- **Release package** — `release/` contains the five flashable binaries, the
+  esptool 5-offset command, a quickstart, and a zipped
+  `esp-adblock-firmware-v1.0.0.zip` plus a dated `blocklist-<YYYY-MM-DD>.bin`.
+- Includes all prior milestones: M1 DNS sinkhole, M2 mmap blocklist + PSRAM LRU
+  cache, M3 hardening + TCP:53 relay + LAN upload, M4 runtime Wi-Fi provisioning
+  (soft-AP → NVS), M5 USB-serial command console, and the in-browser flasher.
 
 ---
 

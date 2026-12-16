@@ -12,6 +12,7 @@
 #include "dns_server.h"
 #include "flash_upload.h"
 #include "secrets.h"
+#include "upload_token.h"
 #include "wifi_creds.h"
 
 #include <fcntl.h>
@@ -157,8 +158,9 @@ static int check_token(const char *req) {
   const char *end = h;
   while (*end && *end != '\r' && *end != '\n')
     end++;
-  return fu_token_eq(h, (size_t)(end - h), ESPHOLE_UPLOAD_TOKEN,
-                     strlen(ESPHOLE_UPLOAD_TOKEN));
+  /* Authenticate against the per-device NVS token (compile-time default only
+   * as a last-resort fallback if NVS is empty). */
+  return upload_token_matches(h, (size_t)(end - h));
 }
 
 static void parse_request_line(void) {

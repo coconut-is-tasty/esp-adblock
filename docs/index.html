@@ -672,6 +672,20 @@
               </div>
             </form>
 
+            <form class="wifi-form token-row" id="tokenForm" novalidate>
+              <div class="form-row">
+                <label class="field">
+                  <span class="mono">Upload token (per-device, POST /upload auth)</span>
+                  <input id="tokenInput" type="password" autocomplete="off" maxlength="64" placeholder="TOKEN_GET to load, or type a new 8–64 char token">
+                </label>
+              </div>
+              <div class="form-check-row">
+                <button class="btn btn-ghost btn-xs" id="tokenReveal" type="button" aria-pressed="false">Reveal</button>
+                <button class="btn btn-primary btn-xs" id="tokenSave" type="button">Save token</button>
+                <button class="btn btn-secondary btn-xs" id="tokenGet" type="button">Load token</button>
+              </div>
+            </form>
+
             <div class="log-view mono" id="consoleLog" role="log" aria-live="polite" aria-label="Serial console output"></div>
 
             <form class="raw-cmd" id="rawCmdForm">
@@ -690,6 +704,8 @@
                 <div><code>WIFI_SET_STATIC "ssid" "pass" ip gw mask</code> → saves static IPv4 config and connects</div>
                 <div><code>WIFI_CLEAR</code> → wipes stored Wi-Fi settings and opens setup soft-AP</div>
                 <div><code>REBOOT</code> → restarts ESP32-C5 cleanly</div>
+                <div><code>TOKEN_GET</code> → <code>OK token="&lt;t&gt;"</code></div>
+                <div><code>TOKEN_SET "&lt;t&gt;"</code> → <code>OK saved</code> (8–64 chars)</div>
                 <div><code>EVENT ...</code> → async lines (<code>wifi_connected</code>, <code>wifi_failed</code>, <code>prov_started</code>, <code>prov_done</code>)</div>
               </div>
             </details>
@@ -870,7 +886,7 @@ curl -X POST --data-binary @data/stevenblack_hosts.bin \
               <svg class="ico acc-ico" aria-hidden="true"><use href="#i-wrench"/></svg>
               <div>
                 <h3>Exclude canaries + re-upload</h3>
-                <p>Allowlist false-positive canary domains in your build config, regenerate the binary list, and push it over <code>/upload</code> in seconds.</p>
+                <p>Allowlist false-positive canary domains with <code>make_blocklist.py --exclude tools/canaries.txt</code> (suffix-matched), regenerate the binary list, and push it over <code>/upload</code> with your per-device token in seconds.</p>
               </div>
             </article>
             <article class="card compact-card">
@@ -962,8 +978,8 @@ curl -X POST --data-binary @data/stevenblack_hosts.bin \
             </article>
             <article class="card">
               <svg class="ico acc-ico" aria-hidden="true"><use href="#i-shield"/></svg>
-              <h3>Token-gated <code>/upload</code></h3>
-              <p>Replacing the flash blocklist requires matching the <code>X-Blocklist-Token</code> header, blocking casual drive-by LAN POSTs.</p>
+              <h3>Per-device, token-gated <code>/upload</code></h3>
+              <p>Each board generates a unique random 16-hex upload token on first boot and stores it in NVS (<code>cfg/token</code>). Replacing the blocklist requires matching that <code>X-Blocklist-Token</code> header — a token baked into the firmware is no longer shared across devices. Read or rotate it from the console (<code>TOKEN_GET</code> / <code>TOKEN_SET</code>).</p>
             </article>
             <article class="card">
               <svg class="ico acc-ico" aria-hidden="true"><use href="#i-wifi"/></svg>

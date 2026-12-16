@@ -59,6 +59,14 @@ int blocklist_lookup_suffix(const uint64_t *table, size_t count, const char *qna
 /* Hash helper mirroring the generator: FNV-1a 64 over the exact bytes. */
 uint64_t blocklist_hash_name(const char *name, size_t len);
 
+/*
+ * Canary exclusion (mirrors tools/make_blocklist.py --exclude): returns 1 if
+ * `qname` equals any entry in `canaries[0..count)` OR is a subdomain of one
+ * (suffix-matched), else 0. Bare TLDs are never matched unless listed.
+ */
+int blocklist_is_excluded(const char *const *canaries, size_t count,
+                          const char *qname);
+
 #ifdef __cplusplus
 }
 #endif

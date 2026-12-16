@@ -327,6 +327,48 @@ static void test_serial_proto(void) {
   CHECK(strcmp(out, "OK queries=12 blocked=3") == 0);
 }
 
+static void test_canary_exclude(void) {
+  const char *canaries[] = {"canary.example.com", "ads.antiadblock.org"};
+  /* exact and subdomain matches */
+  CHECK(blocklist_is_excluded(canaries, 2, "canary.example.com") == 1);
+  CHECK(blocklist_is_excluded(canaries, 2, "sub.canary.example.com") == 1);
+  CHECK(blocklist_is_excluded(canaries, 2, "ads.antiadblock.org") == 1);
+  CHECK(blocklist_is_excluded(canaries, 2, "x.ads.antiadblock.org") == 1);
+  /* near-misses must NOT match */
+  CHECK(blocklist_is_excluded(canaries, 2, "example.com") == 0);
+  CHECK(blocklist_is_excluded(canaries, 2, "notcanary.example.com") == 0);
+  CHECK(blocklist_is_excluded(canaries, 2, "com") == 0);
+  CHECK(blocklist_is_excluded(canaries, 2, "antiadblock.org") == 0);
+  CHECK(blocklist_is_excluded(canaries, 2, "doubleclick.net") == 0);
+  /* empty list never excludes */
+  CHECK(blocklist_is_excluded(canaries, 0, "canary.example.com") == 0);
+}
+
+static void test_token_verbs(void) {
+  sp_line l;
+  CHECK(proto_parse("TOKEN_GET", 9, &l) == SP_OK);
+  CHECK(l.id == SP_CMD_TOKEN_GET && l.argc == 0);
+  const char *cmd = "TOKEN_SET \"abcd1234efgh5678\"";
+  CHECK(proto_parse(cmd, strlen(cmd), &l) == SP_OK);
+  CHECK(l.id == SP_CMD_TOKEN_SET && l.argc == 1);
+  CHECK(strcmp(l.args[0], "abcd1234efgh5678") == 0);
+  /* validation: 8..64 chars */
+  CHECK(sp_valid_token("1234567") == 0);
+  CHECK(sp_valid_token("12345678") == 1);
+  CHECK(sp_valid_token("abcd1234efgh5678") == 1);
+  char big[80];
+  memset(big, 'a', 65); big[65] = 0;
+  CHECK(sp_valid_token(big) == 0);
+  memset(big, 'a', 64); big[64] = 0;
+  CHECK(sp_valid_token(big) == 1);
+  /* quoted token with escapes round-trips like WIFI_SET */
+  char q[64], cmd2[128];
+  CHECK(sp_quote(q, sizeof(q), "tok\"en\\x") > 0);
+  snprintf(cmd2, sizeof(cmd2), "TOKEN_SET %s", q);
+  CHECK(proto_parse(cmd2, strlen(cmd2), &l) == SP_OK);
+  CHECK(strcmp(l.args[0], "tok\"en\\x") == 0);
+}
+
 int main(void) {
   printf("== test_fnv_parity ==\n");
   test_fnv_parity();
@@ -346,6 +388,10 @@ int main(void) {
   test_flash_upload();
   printf("== test_serial_proto ==\n");
   test_serial_proto();
+  printf("== test_canary_exclude ==\n");
+  test_canary_exclude();
+  printf("== test_token_verbs ==\n");
+  test_token_verbs();
   if (g_fail) {
     printf("\n%d CHECK(S) FAILED\n", g_fail);
     return 1;

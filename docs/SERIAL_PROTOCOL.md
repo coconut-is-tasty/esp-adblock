@@ -57,6 +57,8 @@ beginning with `OK `, `ERR `, or `EVENT `.
 | `WIFI_SET_STATIC "<ssid>" "<pass>" <ip> <gw> <mask>` | `OK saved` | Static mode. All three must be valid dotted-quads. |
 | `WIFI_CLEAR` | `OK cleared` | Erases NVS creds. **Does not reboot**, so you can immediately send a new `WIFI_SET`. |
 | `REBOOT` | `OK rebooting` | Replies, then `esp_restart()`. |
+| `TOKEN_GET` | `OK token="<t>"` | Returns the per-device upload token (NVS `cfg/token`). |
+| `TOKEN_SET "<t>"` | `OK saved` | Sets a new upload token; validated 8–64 chars, quoted/escaped like `WIFI_SET`. |
 
 ### Errors
 
@@ -138,6 +140,18 @@ WIFI_SET "Bob \"Work\" Wi-Fi" "pa\\ss"
 → OK saved
 ```
 (Decoded SSID is `Bob "Work" Wi-Fi`; decoded password is `pa\ss`.)
+
+### 6) Upload token (per-device, `POST /upload` auth)
+
+```
+TOKEN_GET
+→ OK token="3f9a2c7d1e4b6a80"
+
+TOKEN_SET "my-new-token-1234"
+→ OK saved
+```
+The token is generated on first boot (16 hex chars) and printed once in the boot
+log; `POST /upload` must send it as `X-Blocklist-Token: <t>`.
 
 ---
 

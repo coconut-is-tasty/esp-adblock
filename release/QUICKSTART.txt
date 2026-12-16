@@ -1,0 +1,25 @@
+esp-adblock v1.0.0 — quickstart
+================================
+
+What it is: a DNS sinkhole that blocks ads & trackers network-wide on a
+$7 Seeed XIAO ESP32-C5. Point your router's DNS at it — no per-device apps.
+
+1. Plug the XIAO ESP32-C5 in with a USB-C DATA cable.
+2. Flash: open https://coconut-is-tasty.github.io/esp-adblock/ and click
+   "Flash device" (Chrome/Edge/Brave). Or run the esptool command in
+   FLASH_INSTRUCTIONS.txt.
+3. Set up Wi-Fi (nothing is baked in):
+   - Desk: use the Serial Console on the site -> Connect -> Set Wi-Fi.
+   - Phone: join "esp-adblock-setup" (open) -> http://192.168.4.1 -> enter Wi-Fi.
+4. Find the board's IP (serial log or your router's client list).
+5. Set your router's LAN/DHCP DNS (option 6) to that IP.
+6. (Optional) Upload a fresh blocklist or read stats:
+   - GET  http://<ip>:8080/stats
+   - POST http://<ip>:8080/upload   (header X-Blocklist-Token: <per-device token>)
+7. (Optional) Exclude anti-adblock canaries:
+   python3 tools/make_blocklist.py --fetch --exclude tools/canaries.txt
+
+The per-device upload token is generated on first boot and printed once in the
+serial log; read/rotate it with TOKEN_GET / TOKEN_SET in the Serial Console.
+
+Full details: README.md, docs/SERIAL_PROTOCOL.md, docs/CANARIES.md.
