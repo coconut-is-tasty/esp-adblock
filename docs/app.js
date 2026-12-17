@@ -807,7 +807,76 @@
     }
   }
 
+  /* Multi-board definitions (M7) + manifest-driven flasher */
+  const BOARDS = {
+  esp32c5: { id:"esp32c5", label:"XIAO ESP32-C5", chip:"ESP32-C5", esptoolChip:"esp32c5",
+    flash:"8 MB", psram:"8 MB", usb:"native USB", bootloader:"0x2000", cores:1, oled:false,
+    ota:true, blocks:"5.94 MB", status:"shipping & tested",
+    manifest:"firmware/esp32c5/manifest.json",
+    files:[
+      {file:"bootloader.bin",address:"0x2000",size:"~22 KB",purpose:"Second-stage ESP32-C5 bootloader"},
+      {file:"partitions.bin",address:"0x8000",size:"3 KB",purpose:"Custom table needed for the blocks region"},
+      {file:"boot_app0.bin",address:"0xE000",size:"8 KB",purpose:"otadata selector pointing at app0"},
+      {file:"app.bin",address:"0x10000",size:"~1.06 MB",purpose:"ESP-Adblock M6 firmware image"},
+      {file:"blocklist.bin",address:"0x210000",size:"701 KB",purpose:"Compiled binary hash set (87,677 domains)"}]},
+  esp32: { id:"esp32", label:"ESP32 Dev Module", chip:"ESP32", esptoolChip:"esp32",
+    flash:"4 MB", psram:"no PSRAM", usb:"UART bridge (CP210x/CH340)", bootloader:"0x1000", cores:2,
+    oled:false, ota:false, blocks:"4 MB layout", status:"awaiting sign-off",
+    manifest:"firmware/esp32/manifest.json",
+    files:[
+      {file:"bootloader.bin",address:"0x1000",size:"~24 KB",purpose:"Second-stage ESP32 bootloader"},
+      {file:"partitions.bin",address:"0x8000",size:"3 KB",purpose:"Single-app 4 MB partition table"},
+      {file:"app.bin",address:"0x10000",size:"~1.02 MB",purpose:"ESP-Adblock M6 firmware image"},
+      {file:"blocklist.bin",address:"0x1B0000",size:"701 KB",purpose:"Compiled binary hash set (87,677 domains)"}]},
+  esp32c3: { id:"esp32c3", label:"ESP32-C3 SuperMini", chip:"ESP32-C3", esptoolChip:"esp32c3",
+    flash:"4 MB", psram:"no PSRAM", usb:"native USB", bootloader:"0x0", cores:1, oled:false,
+    ota:false, blocks:"4 MB layout", status:"awaiting sign-off",
+    manifest:"firmware/esp32c3/manifest.json",
+    files:[
+      {file:"bootloader.bin",address:"0x0",size:"~20 KB",purpose:"Second-stage ESP32-C3 bootloader"},
+      {file:"partitions.bin",address:"0x8000",size:"3 KB",purpose:"Single-app 4 MB partition table"},
+      {file:"app.bin",address:"0x10000",size:"~1.00 MB",purpose:"ESP-Adblock M6 firmware image"},
+      {file:"blocklist.bin",address:"0x1B0000",size:"701 KB",purpose:"Compiled binary hash set (87,677 domains)"}]},
+  esp32c3o: { id:"esp32c3o", label:"ESP32-C3 SuperMini OLED", chip:"ESP32-C3", esptoolChip:"esp32c3",
+    flash:"4 MB", psram:"no PSRAM", usb:"native USB", bootloader:"0x0", cores:1, oled:true,
+    ota:false, blocks:"4 MB layout", status:"awaiting sign-off",
+    manifest:"firmware/esp32c3o/manifest.json",
+    files:[
+      {file:"bootloader.bin",address:"0x0",size:"~20 KB",purpose:"Second-stage ESP32-C3 bootloader"},
+      {file:"partitions.bin",address:"0x8000",size:"3 KB",purpose:"Single-app 4 MB partition table"},
+      {file:"app.bin",address:"0x10000",size:"~1.01 MB",purpose:"ESP-Adblock M6 + SSD1306 OLED firmware"},
+      {file:"blocklist.bin",address:"0x1B0000",size:"701 KB",purpose:"Compiled binary hash set (87,677 domains)"}]},
+  esp32c6: { id:"esp32c6", label:"XIAO ESP32-C6", chip:"ESP32-C6", esptoolChip:"esp32c6",
+    flash:"4 MB", psram:"no PSRAM", usb:"native USB", bootloader:"0x0", cores:1, oled:false,
+    ota:false, blocks:"4 MB layout", status:"awaiting sign-off",
+    manifest:"firmware/esp32c6/manifest.json",
+    files:[
+      {file:"bootloader.bin",address:"0x0",size:"~22 KB",purpose:"Second-stage ESP32-C6 bootloader"},
+      {file:"partitions.bin",address:"0x8000",size:"3 KB",purpose:"Single-app 4 MB partition table"},
+      {file:"app.bin",address:"0x10000",size:"~1.05 MB",purpose:"ESP-Adblock M6 firmware image"},
+      {file:"blocklist.bin",address:"0x1B0000",size:"701 KB",purpose:"Compiled binary hash set (87,677 domains)"}]},
+  esp32s3: { id:"esp32s3", label:"ESP32-S3 Dev Module", chip:"ESP32-S3", esptoolChip:"esp32s3",
+    flash:"8 MB", psram:"8 MB", usb:"native USB", bootloader:"0x0", cores:2, oled:false,
+    ota:true, blocks:"5.94 MB", status:"awaiting sign-off",
+    manifest:"firmware/esp32s3/manifest.json",
+    files:[
+      {file:"bootloader.bin",address:"0x0",size:"~22 KB",purpose:"Second-stage ESP32-S3 bootloader"},
+      {file:"partitions.bin",address:"0x8000",size:"3 KB",purpose:"Custom table needed for the blocks region"},
+      {file:"boot_app0.bin",address:"0xE000",size:"8 KB",purpose:"otadata selector pointing at app0"},
+      {file:"app.bin",address:"0x10000",size:"~1.06 MB",purpose:"ESP-Adblock M6 firmware image"},
+      {file:"blocklist.bin",address:"0x210000",size:"701 KB",purpose:"Compiled binary hash set (87,677 domains)"}]}
+};
+
+  const CHIP_FAMILY = {"ESP32":"esp32","ESP32-C3":"esp32c3","ESP32-C5":"esp32c5","ESP32-C6":"esp32c6","ESP32-S3":"esp32s3"};
+
+  let activeId = "esp32c5";
+
   /* Flasher elements */
+  const boardSelect = $("#boardSelect");
+  const boardTableBody = $("#boardTableBody");
+  const boardDlGrid = $("#boardDlGrid");
+  const boardManualPre = $("#boardManualPre");
+  const autodetectBanner = $("#autodetectBanner");
   const flashBtn = $("#flashBtn");
   const flashLog = $("#flashLog");
   const flashSteps = $$("#flashSteps li");
@@ -822,6 +891,7 @@
   const connDot = $("#connDot");
   const connLabel = $("#connLabel");
   const connPort = $("#connPort");
+  const connBoard = $("#connBoard");
   const consoleLog = $("#consoleLog");
   const cmdPing = $("#cmdPing");
   const cmdStats = $("#cmdStats");
@@ -838,12 +908,13 @@
   const staticIp = $("#staticIp");
   const staticGw = $("#staticGw");
   const staticMask = $("#staticMask");
-  const rawCmdForm = $("#rawCmdForm");
-  const rawCmdInput = $("#rawCmdInput");
+  const tokenForm = $("#tokenForm");
   const tokenInput = $("#tokenInput");
+  const tokenGet = $("#tokenGet");
   const tokenReveal = $("#tokenReveal");
   const tokenSave = $("#tokenSave");
-  const tokenGet = $("#tokenGet");
+  const rawCmdForm = $("#rawCmdForm");
+  const rawCmdInput = $("#rawCmdInput");
 
   const stIp = $("#stIp");
   const stQueries = $("#stQueries");
@@ -853,13 +924,87 @@
   const stBlocklist = $("#stBlocklist");
   const stHeap = $("#stHeap");
   const stUptime = $("#stUptime");
-  const stPsram = $("#stPsram");   /* optional tile; null-safe */
 
   if (!hasSerial) {
     if (flashBtn) flashBtn.disabled = true;
     if (connectBtn) connectBtn.disabled = true;
+    if (tokenGet) tokenGet.disabled = true;
+    if (tokenReveal) tokenReveal.disabled = true;
+    if (tokenSave) tokenSave.disabled = true;
     if (noSerialFallback) noSerialFallback.hidden = false;
   }
+
+  function setConnBoard(label) {
+    if (!connBoard) return;
+    if (label) {
+      connBoard.textContent = label;
+      connBoard.hidden = false;
+    } else {
+      connBoard.textContent = "";
+      connBoard.hidden = true;
+    }
+  }
+
+  function escapeHtml(s) {
+    return String(s)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  function renderBoardSection(id) {
+    const b = BOARDS[id] || BOARDS.esp32c5;
+    if (boardSelect && boardSelect.value !== b.id) {
+      boardSelect.value = b.id;
+    }
+
+
+    if (boardTableBody) {
+      boardTableBody.innerHTML = b.files.map((f) => (
+        "<tr>" +
+          "<td><code>" + escapeHtml(f.file) + "</code></td>" +
+          "<td><code>" + escapeHtml(f.address) + "</code></td>" +
+          "<td>" + escapeHtml(f.size) + "</td>" +
+          "<td>" + escapeHtml(f.purpose) + "</td>" +
+        "</tr>"
+      )).join("");
+    }
+
+    if (boardDlGrid) {
+      boardDlGrid.innerHTML = b.files.map((f) => {
+        const relPath = "firmware/" + b.id + "/" + f.file;
+        const meta = f.file === "blocklist.bin" ? f.address + " · " + f.size + " / 87,677" : f.address + " · " + f.size;
+        return (
+          '<a class="card dl-card" href="' + escapeHtml(relPath) + '" download>' +
+            '<svg class="ico acc-ico" aria-hidden="true"><use href="#i-download"/></svg>' +
+            '<span class="mono dl-name">' + escapeHtml(relPath) + "</span>" +
+            '<span class="mono dl-meta">' + escapeHtml(meta) + "</span>" +
+          "</a>"
+        );
+      }).join("");
+    }
+
+    if (boardManualPre) {
+      const codeEl = $("code", boardManualPre) || boardManualPre;
+      const lines = ["esptool --chip " + b.esptoolChip + " --baud 921600 write_flash -z \\"];
+      b.files.forEach((f, idx) => {
+        const pad = f.address.padEnd(8, " ");
+        const suffix = idx < b.files.length - 1 ? " \\" : "";
+        lines.push("  " + pad + " firmware/" + b.id + "/" + f.file + suffix);
+      });
+      codeEl.textContent = lines.join("\n");
+    }
+  }
+
+  if (boardSelect) {
+    boardSelect.addEventListener("change", () => {
+      activeId = BOARDS[boardSelect.value] ? boardSelect.value : "esp32c5";
+      if (autodetectBanner) autodetectBanner.hidden = true;
+      renderBoardSection(activeId);
+    });
+  }
+  renderBoardSection(activeId);
 
   function setFlashStep(activeName, doneNames) {
     flashSteps.forEach((li) => {
@@ -892,172 +1037,65 @@
     throw lastErr || new Error("Unable to load esptool-js 0.7.1");
   }
 
-  /* Per-board chip mapping (esptool-js CHIP_NAME -> board id). */
-  const CHIP_TO_BOARD = {
-    "ESP32-C5": "esp32c5",
-    "ESP32": "esp32",
-    "ESP32-C3": "esp32c3",
-    "ESP32-C6": "esp32c6",
-    "ESP32-S3": "esp32s3",
-  };
-  const BOARD_LABELS = {
-    esp32c5: "XIAO ESP32-C5", esp32: "ESP32", esp32c3: "ESP32-C3",
-    esp32c3o: "ESP32-C3 + OLED", esp32c6: "XIAO ESP32-C6", esp32s3: "ESP32-S3"
-  };
-  /* Currently-selected board (default: C5 to preserve the one-click flow). */
-  let selectedBoard = "esp32c5";
-
-  function detectBoardFromChip(name) {
-    if (!name) return null;
-    return CHIP_TO_BOARD[String(name).trim()] || null;
-  }
-
-  async function loadBoardManifest(boardId) {
-    const res = await fetch("firmware/" + boardId + "/manifest.json", { cache: "no-store" });
-    if (!res.ok) throw new Error("manifest for " + boardId + " HTTP " + res.status);
+  async function loadManifest(id) {
+    const b = BOARDS[id] || BOARDS.esp32c5;
+    const res = await fetch(b.manifest, { cache: "no-store" });
+    if (!res.ok) {
+      throw new Error("Failed to fetch " + b.manifest + " (HTTP " + res.status + ")");
+    }
     return res.json();
   }
 
-  async function loadBoardImages(boardId) {
-    const manifest = await loadBoardManifest(boardId);
+  async function fetchManifestFiles(id, man) {
+    const rawList = (man && (man.files || man.flash_files)) || [];
+    const files = Array.isArray(rawList) ? rawList : [];
+    if (files.length === 0) {
+      throw new Error("Manifest for " + id + " contains no files");
+    }
     const fileArray = [];
-    for (let i = 0; i < manifest.flash_files.length; i += 1) {
-      const img = manifest.flash_files[i];
-      const path = "firmware/" + boardId + "/" + img.file;
-      const res = await fetch(path, { cache: "no-store" });
-      if (!res.ok) throw new Error("Failed to fetch " + path + " (HTTP " + res.status + ")");
+    for (let i = 0; i < files.length; i += 1) {
+      const f = files[i];
+      const relPath = "firmware/" + id + "/" + f.file;
+      const rawAddr = (f.offset !== undefined) ? f.offset : f.address;
+      const addr = typeof rawAddr === "number" ? rawAddr : parseInt(rawAddr, 16);
+      const res = await fetch(relPath, { cache: "no-store" });
+      if (!res.ok) {
+        throw new Error("Failed to fetch " + relPath + " (HTTP " + res.status + ")");
+      }
       const buf = await res.arrayBuffer();
-      fileArray.push({ address: parseInt(img.offset, 16), data: new Uint8Array(buf) });
-      appendLog(flashLog, "[download] " + path + " @ " + img.offset + " (" + buf.byteLength + " B)", "log-dim");
+      fileArray.push({ address: addr, data: new Uint8Array(buf) });
+      appendLog(flashLog, "[download] " + relPath + " @ " + rawAddr + " (" + buf.byteLength + " B)", "log-dim");
     }
-    return { manifest, fileArray };
+    return fileArray;
   }
 
-  /* ---- Board selector + per-board specs (M7) ---- */
-  const BOARD_SPECS = {
-    esp32c5: { label: "XIAO ESP32-C5", flash: "8 MB", psram: "8 MB", usb: "native USB",
-      boot: "0x2000", cores: "1", oled: "no", hw: "shipping · tested",
-      chip: "esp32c5", files: ["bootloader.bin","partitions.bin","boot_app0.bin","app.bin","blocklist.bin"] },
-    esp32: { label: "ESP32 Dev Module", flash: "4 MB", psram: "none", usb: "UART bridge",
-      boot: "0x1000", cores: "2", oled: "no", hw: "compiles + host-tested, needs hardware sign-off",
-      chip: "esp32", files: ["bootloader.bin","partitions.bin","app.bin","blocklist.bin"] },
-    esp32c3: { label: "ESP32-C3 SuperMini", flash: "4 MB", psram: "none", usb: "native USB",
-      boot: "0x0", cores: "1", oled: "no", hw: "compiles + host-tested, needs hardware sign-off",
-      chip: "esp32c3", files: ["bootloader.bin","partitions.bin","app.bin","blocklist.bin"] },
-    esp32c3o: { label: "ESP32-C3 SuperMini + OLED", flash: "4 MB", psram: "none", usb: "native USB",
-      boot: "0x0", cores: "1", oled: "yes (SSD1306 128x64)", hw: "compiles + host-tested, needs hardware sign-off",
-      chip: "esp32c3", files: ["bootloader.bin","partitions.bin","app.bin","blocklist.bin"] },
-    esp32c6: { label: "XIAO ESP32-C6", flash: "4 MB", psram: "none", usb: "native USB",
-      boot: "0x0", cores: "1", oled: "no", hw: "compiles + host-tested, needs hardware sign-off",
-      chip: "esp32c6", files: ["bootloader.bin","partitions.bin","app.bin","blocklist.bin"] },
-    esp32s3: { label: "ESP32-S3 Dev Module", flash: "8 MB", psram: "8 MB", usb: "native USB",
-      boot: "0x0", cores: "2", oled: "no", hw: "compiles + host-tested, needs hardware sign-off",
-      chip: "esp32s3", files: ["bootloader.bin","partitions.bin","boot_app0.bin","app.bin","blocklist.bin"] },
-  };
-
-  function renderBoardSpecs(boardId) {
-    const spec = BOARD_SPECS[boardId];
-    const body = $("#boardSpecBody");
-    if (body && spec) {
-      body.innerHTML =
-        '<tr><td>' + spec.flash + '</td><td>' + spec.psram + '</td><td>' + spec.usb +
-        '</td><td><code>' + spec.boot + '</code></td><td>' + spec.cores + '</td><td>' + spec.oled +
-        '</td><td>' + spec.hw + '</td></tr>';
+  function resolveChipFamily(chipName) {
+    const upper = String(chipName || "").toUpperCase();
+    const keys = Object.keys(CHIP_FAMILY).sort((a, b) => b.length - a.length);
+    for (let i = 0; i < keys.length; i += 1) {
+      if (upper.includes(keys[i])) return keys[i];
     }
-    const statusEl = $("#boardStatus");
-    if (statusEl && spec) {
-      statusEl.textContent = spec.label + " — " + spec.hw + ". Chip auto-detected on Connect.";
-    }
+    return "";
   }
-
-  function syncBoardSelector(boardId) {
-    selectedBoard = boardId;
-    const sel = $("#boardSelect");
-    if (sel && sel.value !== boardId) sel.value = boardId;
-    renderBoardSpecs(boardId);
-    /* Update download links + manual command + offsets table for this board. */
-    const spec = BOARD_SPECS[boardId];
-    if (spec) {
-      document.querySelectorAll("[data-dl]").forEach((a) => {
-        const file = a.getAttribute("data-dl");
-        const present = spec.files.includes(file);
-        a.style.display = present ? "" : "none";
-        const href = "firmware/" + boardId + "/" + file;
-        a.setAttribute("href", href);
-        const nameEl = a.querySelector("[data-dl-name]");
-        if (nameEl) nameEl.textContent = href;
-      });
-      const cmd = $("#manualCmd");
-      if (cmd) {
-        const off = boardOffsets(boardId);
-        let lines = ["esptool --chip " + spec.chip + " --baud 921600 write_flash -z \\"];
-        spec.files.forEach((f, i) => {
-          lines.push("  " + off[f].padEnd(8) + " firmware/" + boardId + "/" + f + (i < spec.files.length - 1 ? " \\" : ""));
-        });
-        cmd.textContent = lines.join("\n");
-      }
-      /* Per-board offsets table (bootloader/partitions/[boot_app0]/app/blocklist). */
-      const tbody = $("#offsetTableBody");
-      if (tbody) {
-        const off = boardOffsets(boardId);
-        const purpose = {
-          "bootloader.bin": "Second-stage " + spec.chip.toUpperCase() + " bootloader",
-          "partitions.bin": "Custom partition table (with blocks region)",
-          "boot_app0.bin": "otadata selector pointing at app0",
-          "app.bin": "ESP-Adblock firmware image",
-          "blocklist.bin": (boardId === "esp32c5" || boardId === "esp32s3")
-            ? "Binary hash set (87,677 domains)" : "Binary hash set (4 MB layout, ~303k capacity)"
-        };
-        tbody.innerHTML = spec.files.map((f) =>
-          "<tr><td><code>" + f + "</code></td><td><code>" + off[f] +
-          "</code></td><td>" + (f === "bootloader.bin" ? "~22 KB" : f === "app.bin" ? "~1 MB" :
-            (f === "blocklist.bin" ? ((boardId === "esp32c5" || boardId === "esp32s3") ? "701 KB" : "2.3 MB slot") : "small")) +
-          "</td><td>" + purpose[f] + "</td></tr>"
-        ).join("");
-      }
-    }
-  }
-
-  /* Bootloader/partition/app/blocklist offsets per board (from build_matrix.py CSVs). */
-  function boardOffsets(boardId) {
-    const spec = BOARD_SPECS[boardId];
-    const blocks = (boardId === "esp32c5" || boardId === "esp32s3") ? "0x210000" : "0x1B0000";
-    return {
-      "bootloader.bin": spec.boot, "partitions.bin": "0x8000",
-      "boot_app0.bin": "0xE000", "app.bin": "0x10000", "blocklist.bin": blocks
-    };
-  }
-
-  const boardSelectEl = $("#boardSelect");
-  if (boardSelectEl) {
-    boardSelectEl.addEventListener("change", () => syncBoardSelector(boardSelectEl.value));
-    syncBoardSelector(boardSelectEl.value || "esp32c5");
-  }
-
-  const FLASH_IMAGES = [
-    { path: "firmware/bootloader.bin", address: 0x2000 },
-    { path: "firmware/partitions.bin", address: 0x8000 },
-    { path: "firmware/boot_app0.bin", address: 0xE000 },
-    { path: "firmware/app.bin", address: 0x10000 },
-    { path: "firmware/blocklist.bin", address: 0x210000 }
-  ];
 
   let flashBusy = false;
 
-  /* Serial Console State — single owner.
-   * One module-level owner: serialPort, conReader, conWriter, conActive, conBuf, pendingQueue.
-   * Exactly one read loop and ONE writer per session; both released in teardown(). */
+  /* Serial Console State */
   let serialPort = null;
-  let conReader = null;
-  let conWriter = null;   /* acquired once in openConsole, reused for every send */
-  let conActive = false;
-  let conBuf = "";
-  let conLive = false;    /* true once we've seen real app output (banner or any OK/ERR/EVENT) */
-  let liveArmed = false;  /* true once consoleOnReady() has run for this session */
+  let serialReader = null;
+  let serialWriter = null;
+  let readLoopActive = false;
+  let rxBuffer = "";
   let livePollTimer = 0;
   let liveEnabled = false;
+  let appReady = false;
+  let probeFired = false;
+  let lastOkTs = 0;
+  let connSessionId = 0;
+  let fallbackProbeTimer = 0;
+  let portOpen = false;
+  let currentPortLabel = "115200 baud";
   const pendingQueue = [];
-  let esptoolTransport = null; /* active esptool-js Transport, if a flash is in progress */
 
   function setConnState(state, portText) {
     if (connDot) {
@@ -1067,26 +1105,29 @@
     }
     if (connLabel) {
       if (state === "connected") connLabel.textContent = "Connected";
+      else if (state === "connecting") connLabel.textContent = "Connecting…";
       else if (state === "err") connLabel.textContent = "Connection error";
       else connLabel.textContent = "Disconnected";
     }
     if (connPort && typeof portText === "string") {
+      currentPortLabel = portText;
       connPort.textContent = portText;
     }
-    if (connectBtn) connectBtn.disabled = !hasSerial || state === "connected";
-    if (disconnectBtn) disconnectBtn.disabled = state !== "connected";
+    if (connectBtn) connectBtn.disabled = !hasSerial || portOpen;
+    if (disconnectBtn) disconnectBtn.disabled = !portOpen;
+  }
+
+  function escapeQuoted(v) {
+    return String(v).replace(/\\/g, "\\\\").replace(/"/g, '\\"');
   }
 
   function parseKvPairs(str) {
     const out = {};
-    const re = /([a-zA-Z0-9_]+)=(?:"((?:\\.|[^"\\])*)"|(\S+))/g;
+    const re = /([A-Za-z0-9_]+)=(?:"((?:\\.|[^"\\])*)"|(\S+))/g;
     let m;
     while ((m = re.exec(str)) !== null) {
-      const key = m[1];
-      const val = m[2] !== undefined
-        ? m[2].replace(/\\"/g, '"').replace(/\\\\/g, "\\")
-        : m[3];
-      out[key] = val;
+      const k = m[1];
+      out[k] = m[2] !== undefined ? m[2].replace(/\\(["\\])/g, "$1") : m[3];
     }
     return out;
   }
@@ -1104,35 +1145,15 @@
     return m + "m " + s + "s";
   }
 
-  function fmtInt(n) {
-    const v = Number(n);
-    if (!Number.isFinite(v)) return String(n);
-    return v.toLocaleString("en-US");
-  }
-  function fmtBytes(n) {
-    const v = Number(n);
-    if (!Number.isFinite(v)) return String(n) + " B";
-    if (v >= 1048576) return (v / 1048576).toFixed(2) + " MB";
-    if (v >= 1024) return (v / 1024).toFixed(1) + " KB";
-    return Math.round(v) + " B";
-  }
-
-  /* Map EVERY key present in a STATS payload to its tile. Unknown keys ignored.
-   * Once a STATS line is parsed, no tile is left as "—". */
-  function setStats(o) {
-    if (o.queries !== undefined && stQueries) stQueries.textContent = fmtInt(o.queries);
-    if (o.blocked !== undefined && stBlocked) stBlocked.textContent = fmtInt(o.blocked);
-    if (o.forwarded !== undefined && stForwarded) stForwarded.textContent = fmtInt(o.forwarded);
-    if (o.cached !== undefined && stCached) stCached.textContent = fmtInt(o.cached);
-    if (o.blocklist !== undefined && stBlocklist) stBlocklist.textContent = fmtInt(o.blocklist);
-    if (o.heap_free !== undefined && stHeap) stHeap.textContent = fmtBytes(o.heap_free);
-    if (o.psram_free !== undefined && stPsram) stPsram.textContent = fmtBytes(o.psram_free);
-    if (o.uptime_ms !== undefined && stUptime) stUptime.textContent = formatUptime(o.uptime_ms);
-    if (o.ip !== undefined && stIp) stIp.textContent = o.ip;
-  }
-
   function applyStatsPayload(payload) {
-    setStats(parseKvPairs(payload));
+    const kv = parseKvPairs(payload);
+    if (kv.queries !== undefined && stQueries) stQueries.textContent = kv.queries;
+    if (kv.blocked !== undefined && stBlocked) stBlocked.textContent = kv.blocked;
+    if (kv.forwarded !== undefined && stForwarded) stForwarded.textContent = kv.forwarded;
+    if (kv.cached !== undefined && stCached) stCached.textContent = kv.cached;
+    if (kv.blocklist !== undefined && stBlocklist) stBlocklist.textContent = kv.blocklist;
+    if (kv.heap_free !== undefined && stHeap) stHeap.textContent = kv.heap_free + " B";
+    if (kv.uptime_ms !== undefined && stUptime) stUptime.textContent = formatUptime(kv.uptime_ms);
   }
 
   function applyWifiPayload(payload) {
@@ -1142,19 +1163,18 @@
       wifiSsid.value = kv.ssid;
     }
     if (kv.mode && connPort) {
-      connPort.textContent = kv.mode + (kv.ip ? " · " + kv.ip : "");
+      currentPortLabel = kv.mode + (kv.ip ? " · " + kv.ip : "");
+      connPort.textContent = currentPortLabel;
     }
   }
 
-  /* TOKEN_GET response: OK token="<t>" */
   function applyTokenPayload(payload) {
     const kv = parseKvPairs(payload);
     if (kv.token !== undefined && tokenInput) {
       tokenInput.value = kv.token;
-      if (tokenInput.type === "password") {
-        /* show briefly that it loaded */
-        showToast("Upload token loaded", "ok", 1800);
-      }
+      tokenInput.dataset.plain = kv.token;
+      tokenInput.type = "password";
+      if (tokenReveal) tokenReveal.textContent = "Reveal";
     }
   }
 
@@ -1168,60 +1188,64 @@
     }
   }
 
+  function stopLivePoll() {
+    liveEnabled = false;
+    if (livePollTimer) {
+      window.clearInterval(livePollTimer);
+      livePollTimer = 0;
+    }
+    if (liveStatsToggle) liveStatsToggle.setAttribute("aria-pressed", "false");
+  }
+
+  function startLivePoll() {
+    if (livePollTimer) return;
+    liveEnabled = true;
+    if (liveStatsToggle) liveStatsToggle.setAttribute("aria-pressed", "true");
+    livePollTimer = window.setInterval(() => {
+      sweepStalePending();
+      if (serialPort && serialWriter) {
+        sendSerialCmd("STATS", { silent: true }).catch(() => {});
+      }
+    }, 2000);
+  }
+
+  function checkBannerLine(line) {
+    if (!/=== esp-adblock/.test(line)) return false;
+    const m = line.match(/\(((?:[^()\\]|\\.)*)\)/);
+    if (m && m[1]) {
+      setConnBoard(m[1].replace(/\\(.)/g, "$1"));
+    }
+    appReady = true;
+    if (!probeFired) {
+      fireProbe(connSessionId);
+    }
+    return true;
+  }
+
   function handleSerialLine(rawLine) {
     const line = rawLine.replace(/\r$/, "");
     if (!line) return;
 
-    /* ---- benign boot noise: render dim/info, never as a red error ---- */
-    if (line.includes("MSPI Timing: Failed to allocate dummy cacheline") ||
-        line.includes("esp_core_dump_flash: No core dump partition found")) {
-      appendLog(consoleLog, line, "log-dim");
-      return;
-    }
-
-    /* ---- esptool ROM stub output ("load:..." / "entry 0x...") = not the app yet ---- */
-    if (line.startsWith("load:") || line.startsWith("entry ") ||
-        line.startsWith("esptool") || line.includes("Writing at 0x")) {
-      appendLog(consoleLog, line, "log-dim");
-      return;   /* do NOT mark the session live; keep waiting for the app */
-    }
-
-    /* ---- app banner marks the app as live ---- */
-    if (line.includes("=== esp-adblock")) {
-      appendLog(consoleLog, line, "log-ev");
-      markLive();
-      return;
-    }
-
     if (line.startsWith("OK ")) {
-      markLive();
-      const body = line.slice(3).trim();
-      /* Pending queue is ONLY for echo/timeout bookkeeping; it never decides
-       * which tile updates. Content-route on the response body itself. */
-      const p = pendingQueue.shift();
-      const silent = p && p.silent;
-
-      if (body.includes("queries=") && body.includes("blocked=")) {
-        setStats(parseKvPairs(body));
-      } else if (body.includes("token=")) {
-        applyTokenPayload(body);
-      } else if (body.includes("ssid=") || body === "none") {
-        applyWifiPayload(body);
-      } else if (body === "pong") {
-        /* link ok — nothing to render */
+      lastOkTs = Date.now();
+      setConnState("connected", currentPortLabel);
+      const payload = line.slice(3);
+      const entry = pendingQueue.shift();
+      if (payload.includes("queries=") && payload.includes("blocked=")) applyStatsPayload(payload);
+      else if (payload.includes("ssid=") || payload.trim() === "none") applyWifiPayload(payload);
+      else if (payload.includes("token=")) applyTokenPayload(payload);
+      if (entry) {
+        if (!entry.silent) appendLog(consoleLog, line, "log-ok");
+        entry.resolve(payload);
+      } else {
+        appendLog(consoleLog, line, "log-ok");
       }
-      if (p && typeof p.resolve === "function") p.resolve(body);
-      if (!silent) appendLog(consoleLog, line, "log-ok");
       return;
     }
 
     if (line.startsWith("ERR ")) {
-      markLive();
       const errBody = line.slice(4);
-      /* Prefer a non-silent pending entry; else FIFO. */
-      let idx = pendingQueue.findIndex((x) => !x.silent);
-      if (idx < 0) idx = 0;
-      const entry = idx < pendingQueue.length ? pendingQueue.splice(idx, 1)[0] : null;
+      const entry = pendingQueue.shift();
       appendLog(consoleLog, line, "log-err");
       showToast("Serial error: " + errBody, "err", 4000);
       if (entry) entry.reject(new Error(errBody));
@@ -1229,7 +1253,6 @@
     }
 
     if (line.startsWith("EVENT ")) {
-      markLive();
       const body = line.slice(6);
       const kv = parseKvPairs(body);
       appendLog(consoleLog, line, "log-ev");
@@ -1241,19 +1264,19 @@
       } else if (body.includes("prov_started")) {
         showToast("Soft-AP provisioning started (esp-adblock-setup)", "warn", 3600);
       } else if (body.includes("prov_done")) {
-        if (kv.ip && stIp) stIp.textContent = kv.ip;
         showToast("Provisioning saved", "ok", 2800);
       }
       return;
     }
 
+    checkBannerLine(line);
     appendLog(consoleLog, line, "log-dim");
   }
 
   function sendSerialCmd(cmd, opts = {}) {
     const silent = Boolean(opts.silent);
     const verb = cmd.trim().split(/\s+/)[0].toUpperCase();
-    if (!conActive || !serialPort || !conWriter) {
+    if (!serialPort || !serialWriter) {
       if (!silent) showToast("Connect the serial console first", "warn");
       return Promise.reject(new Error("not_connected"));
     }
@@ -1262,273 +1285,100 @@
       appendLog(consoleLog, "› " + cmd, "log-tx");
     }
     const encoder = new TextEncoder();
-
-    const makePending = () => new Promise((resolve, reject) => {
+    const p = new Promise((resolve, reject) => {
       pendingQueue.push({ verb, silent, ts: Date.now(), resolve, reject });
     });
-    const dropPending = (p) => {
-      const idx = pendingQueue.findIndex((x) => x.resolve === p.resolve);
-      if (idx >= 0) pendingQueue.splice(idx, 1);
-    };
-
-    /* Single-writer discipline: reuse the ONE writer acquired at openConsole.
-     * If it was somehow lost/locked, recover ONCE via teardown + reopen.
-     * The returned promise resolves when the device's OK/ERR reply arrives. */
-    const writeAndWait = (pending) =>
-      conWriter.write(encoder.encode(cmd + "\n")).then(() => pending);
-
-    const firstPending = makePending();
-    return writeAndWait(firstPending).catch((err) => {
-      const msg = err && err.message ? err.message : String(err);
-      if (/already locked|locked/i.test(msg)) {
-        appendLog(consoleLog, "[console] writer locked — recovering (reopen)", "log-wr");
-        dropPending(firstPending);
-        firstPending.catch(() => {});
-        const port = serialPort;
-        return teardown()
-          .then(() => (port ? openConsole(port) : Promise.reject(new Error("no port"))))
-          .then(() => {
-            if (!conWriter) throw new Error("reopen failed");
-            const p2 = makePending();
-            return writeAndWait(p2);
-          });
-      }
-      appendLog(consoleLog, "[console] write error: " + msg, "log-err");
-      dropPending(firstPending);
-      firstPending.catch(() => {});
-      throw err;
-    });
+    return serialWriter.write(encoder.encode(cmd + "\n")).then(() => p);
   }
 
-  function stopLivePoll() {
-    liveEnabled = false;
-    if (livePollTimer) {
-      window.clearInterval(livePollTimer);
-      livePollTimer = 0;
-    }
-    if (liveStatsToggle) liveStatsToggle.setAttribute("aria-pressed", "false");
-  }
-
-  /* Live 2s STATS refresh. Default ON once the app is ready; reflects the
-   * "Live stats" toggle. Guarantees tiles fill even if the first STATS was lost. */
-  function startLivePoll() {
-    if (livePollTimer) {
-      window.clearInterval(livePollTimer);
-      livePollTimer = 0;
-    }
-    liveEnabled = true;
-    if (liveStatsToggle) liveStatsToggle.setAttribute("aria-pressed", "true");
-    livePollTimer = window.setInterval(() => {
-      if (!conActive) return;
-      sweepStalePending();
-      sendSerialCmd("STATS", { silent: true }).catch(() => {});
-    }, 2000);
-  }
-
-  /* Called when the M5 app is confirmed live (first banner, or after the
-   * reset-nudge). Clears any stale pending entries and re-sends the three
-   * bootstrap commands so ones lost in the stub are retried, then arms the
-   * 2s STATS refresh. Runs once per session. */
-  function consoleOnReady() {
-    if (!conActive || liveArmed) return;
-    liveArmed = true;
-    while (pendingQueue.length > 0) {
-      const item = pendingQueue.shift();
-      try { if (item && typeof item.reject === "function") item.reject(new Error("stale")); } catch (_) {}
-    }
+  function runProbeSequence() {
     sendSerialCmd("PING", { silent: true }).catch(() => {});
     sendSerialCmd("STATS", { silent: true }).catch(() => {});
     sendSerialCmd("WIFI_GET", { silent: true }).catch(() => {});
-    if (!liveEnabled) startLivePoll();
+    sendSerialCmd("TOKEN_GET", { silent: true }).catch(() => {});
   }
 
-  /* Mark the session live and arm the bootstrap/live-refresh once. */
-  function markLive() {
-    conLive = true;
-    consoleOnReady();
-  }
-
-  /* Release any reader/writer, close the port, clear all state. */
-  async function teardown() {
-    stopLivePoll();
-    conActive = false;
-    conLive = false;
-    liveArmed = false;
-    try {
-      if (conReader) {
-        await conReader.cancel().catch(() => {});
-        try { conReader.releaseLock(); } catch (_) {}
-      }
-    } catch (_) {}
-    conReader = null;
-    /* Release the single session writer. */
-    if (conWriter) {
-      try { conWriter.releaseLock(); } catch (_) {}
+  async function fireProbe(sid) {
+    if (probeFired || sid !== connSessionId || !serialPort) return;
+    probeFired = true;
+    if (fallbackProbeTimer) {
+      window.clearTimeout(fallbackProbeTimer);
+      fallbackProbeTimer = 0;
     }
-    conWriter = null;
+    runProbeSequence();
+    startLivePoll();
+
+    for (let retry = 0; retry < 2; retry += 1) {
+      await new Promise((r) => window.setTimeout(r, 700));
+      if (sid !== connSessionId || !serialPort) return;
+      if (lastOkTs > 0) return;
+      sendSerialCmd("PING", { silent: true }).catch(() => {});
+    }
+
+    await new Promise((r) => window.setTimeout(r, 700));
+    if (sid !== connSessionId || !serialPort || lastOkTs > 0) return;
+
+    appendLog(consoleLog, "[console] no reply yet — pulsing reset signal...", "log-dim");
+    try {
+      await serialPort.setSignals({ requestToSend: true });
+      await new Promise((r) => window.setTimeout(r, 120));
+      await serialPort.setSignals({ requestToSend: false });
+    } catch (_) {}
+
+    await new Promise((r) => window.setTimeout(r, 600));
+    if (sid !== connSessionId || !serialPort || lastOkTs > 0) return;
+    runProbeSequence();
+
+    await new Promise((r) => window.setTimeout(r, 900));
+    if (sid !== connSessionId || !serialPort || lastOkTs > 0) return;
+    stopLivePoll();
+    setConnState("err", "no data — press RESET or re-plug, then Connect");
+    appendLog(consoleLog, "[console] no data received — press RESET or re-plug USB, then click Connect", "log-err");
+  }
+
+  async function teardownSerial() {
+    connSessionId += 1;
+    appReady = false;
+    probeFired = false;
+    lastOkTs = 0;
+    if (fallbackProbeTimer) {
+      window.clearTimeout(fallbackProbeTimer);
+      fallbackProbeTimer = 0;
+    }
+    stopLivePoll();
+    readLoopActive = false;
     while (pendingQueue.length > 0) {
       const item = pendingQueue.shift();
-      try { if (item && typeof item.reject === "function") item.reject(new Error("disconnected")); } catch (_) {}
+      if (item && typeof item.reject === "function") {
+        item.reject(new Error("disconnected"));
+      }
     }
-    const p = serialPort;
+    try {
+      if (serialReader) {
+        await serialReader.cancel();
+        serialReader.releaseLock();
+      }
+    } catch (_) {}
+    serialReader = null;
+    try {
+      if (serialWriter) {
+        serialWriter.releaseLock();
+      }
+    } catch (_) {}
+    serialWriter = null;
+    try {
+      if (serialPort) {
+        await serialPort.close();
+      }
+    } catch (_) {}
     serialPort = null;
-    conBuf = "";
-    if (p) {
-      try { await p.close(); } catch (_) {}
-    }
-  }
-
-  /* Pulse DTR/RTS to nudge the chip out of the ROM loader into the app. */
-  async function hardResetViaSignals() {
-    try {
-      await serialPort.setSignals({ dataTerminalReady: false, requestToSend: true });
-      await new Promise((r) => window.setTimeout(r, 120));
-      await serialPort.setSignals({ dataTerminalReady: false, requestToSend: false });
-    } catch (err) {
-      appendLog(consoleLog, "[console] reset signals failed: " + (err && err.message ? err.message : String(err)), "log-err");
-    }
-  }
-
-  /* Exactly one read loop. Retries on unexpected exit while still active. */
-  async function consoleReadLoop() {
-    while (conActive && serialPort && serialPort.readable) {
-      let reader;
-      try {
-        reader = serialPort.readable.getReader();
-        conReader = reader;
-        const decoder = new TextDecoder();
-        while (conActive) {
-          const { value, done } = await reader.read();
-          if (done) break;
-          if (value && value.length) {
-            conBuf += decoder.decode(value, { stream: true });
-            let nl;
-            while ((nl = conBuf.indexOf("\n")) >= 0) {
-              const line = conBuf.slice(0, nl).replace(/\r$/, "");
-              conBuf = conBuf.slice(nl + 1);
-              handleSerialLine(line);
-            }
-          }
-        }
-      } catch (err) {
-        if (conActive) {
-          appendLog(consoleLog, "[console] read error: " + (err && err.message ? err.message : String(err)), "log-err");
-        }
-      } finally {
-        try { if (reader) reader.releaseLock(); } catch (_) {}
-        if (conReader === reader) conReader = null;
-      }
-      if (conActive) {
-        await new Promise((r) => window.setTimeout(r, 120));
-      }
-    }
-  }
-
-  /* Probe for the app: wait for the M5 banner or ~1.2s, then PING up to 3 times.
-   * Recognises esptool stub output as "not app yet" and keeps waiting. */
-  function startAppProbe(mySession) {
-    const isCurrent = () => conActive && serialPort && mySession === probeToken;
-    let pingAttempts = 0;
-
-    const tryPing = () => {
-      if (!isCurrent()) return;
-      pingAttempts += 1;
-      sendSerialCmd("PING", { silent: true }).catch(() => {
-        /* probe ping: failure is handled by the retry loop */
-      });
-    };
-
-    /* Wait for banner OR 1.2s, whichever comes first. */
-    const waitBannerOrTimer = () => {
-      if (!isCurrent()) return;
-      if (conLive) { tryPing(); return; }        /* banner already seen */
-      let waited = 0;
-      const tick = () => {
-        if (!isCurrent()) return;
-        if (conLive) { tryPing(); return; }
-        waited += 100;
-        if (waited >= 1200) { tryPing(); return; }
-        window.setTimeout(tick, 100);
-      };
-      window.setTimeout(tick, 100);
-    };
-
-    const afterPing = () => {
-      window.setTimeout(() => {
-        if (!isCurrent()) return;
-        if (conLive) return;                      /* app replied or banner seen */
-        if (pingAttempts < 3) { tryPing(); afterPing(); return; }
-        /* all 3 attempts silent — trigger the reset nudge, then re-probe. */
-        appendLog(consoleLog, "[console] no reply — resetting chip into app", "log-wr");
-        hardResetViaSignals();
-        window.setTimeout(() => {
-          if (!isCurrent()) return;
-          if (conLive) return;
-          /* reset-nudge completed: re-probe + re-send bootstrap commands */
-          consoleOnReady();
-          window.setTimeout(() => {
-            if (!isCurrent()) return;
-            if (!conLive) {
-              appendLog(consoleLog, "[console] no data — press RESET or re-plug, then Connect", "log-err");
-              setConnState("err", "no data");
-            }
-          }, 1400);
-        }, 600);
-      }, 700);
-    };
-
-    waitBannerOrTimer();
-    afterPing();
-  }
-
-  let probeToken = 0;
-
-  /* Open the console on `port` (already selected). Awaits teardown first. */
-  async function openConsole(port) {
-    /* 1) Make sure any lingering esptool-js transport is fully gone (no stale locks). */
-    if (esptoolTransport) {
-      try { await esptoolTransport.disconnect(); } catch (_) {}
-      esptoolTransport = null;
-    }
-    /* 2) Release our own reader/writer and close any open port. */
-    await teardown();
-    serialPort = port;
-    try {
-      await serialPort.open({ baudRate: 115200 });
-    } catch (err) {
-      appendLog(consoleLog, "[console] open failed: " + (err && err.message ? err.message : String(err)), "log-err");
-      serialPort = null;
-      setConnState("err", "open failed");
-      return false;
-    }
-    /* Put the line in run mode (not the bootloader strap). */
-    try { await serialPort.setSignals({ dataTerminalReady: false, requestToSend: false }); } catch (_) {}
-    /* Acquire exactly ONE writer for the whole session (reused by every send). */
-    try {
-      conWriter = serialPort.writable.getWriter();
-    } catch (err) {
-      appendLog(consoleLog, "[console] writer failed: " + (err && err.message ? err.message : String(err)), "log-err");
-      conWriter = null;
-      try { await serialPort.close(); } catch (_) {}
-      serialPort = null;
-      setConnState("err", "writer failed");
-      return false;
-    }
-    conActive = true;
-    conLive = false;
-    conBuf = "";
-    probeToken += 1;
-    const mySession = probeToken;
-    setConnState("connected", "115200 baud");
-    appendLog(consoleLog, "[console] opened at 115200 baud", "log-ev");
-
-    consoleReadLoop();
-    startAppProbe(mySession);
-    return true;
+    rxBuffer = "";
+    portOpen = false;
+    setConnBoard("");
   }
 
   async function disconnectConsole() {
-    await teardown();
+    await teardownSerial();
     setConnState("disconnected", "no port");
   }
 
@@ -1539,10 +1389,60 @@
     }
     try {
       const port = existingPort || await navigator.serial.requestPort();
-      return await openConsole(port);
+      await teardownSerial();
+      await port.open({ baudRate: 115200 });
+      try {
+        await port.setSignals({ dataTerminalReady: false, requestToSend: false });
+      } catch (_) {}
+
+      serialPort = port;
+      serialWriter = port.writable.getWriter();
+      serialReader = port.readable.getReader();
+      rxBuffer = "";
+      readLoopActive = true;
+      portOpen = true;
+      appReady = false;
+      probeFired = false;
+      lastOkTs = 0;
+      const sid = connSessionId;
+
+      setConnState("connecting", "115200 baud · waiting for board");
+      appendLog(consoleLog, "[console] port opened at 115200 baud — waiting for board...", "log-ev");
+
+      (async () => {
+        const decoder = new TextDecoder();
+        try {
+          while (readLoopActive && serialReader) {
+            const { value, done } = await serialReader.read();
+            if (done) break;
+            if (value) {
+              rxBuffer += decoder.decode(value, { stream: true });
+              const lines = rxBuffer.split("\n");
+              rxBuffer = lines.pop() || "";
+              for (let i = 0; i < lines.length; i += 1) {
+                handleSerialLine(lines[i]);
+              }
+            }
+          }
+        } catch (err) {
+          if (readLoopActive) {
+            appendLog(consoleLog, "[console] read error: " + err.message, "log-err");
+          }
+        }
+      })();
+
+      fallbackProbeTimer = window.setTimeout(() => {
+        if (sid === connSessionId && !probeFired) {
+          fireProbe(sid);
+        }
+      }, 1200);
+
+      return true;
     } catch (err) {
+      await teardownSerial();
       if (err && err.name === "NotFoundError") {
         appendLog(consoleLog, "[console] port selection cancelled", "log-dim");
+        setConnState("disconnected", "no port");
       } else {
         appendLog(consoleLog, "[console] connect failed: " + (err ? err.message : String(err)), "log-err");
         setConnState("err", "error");
@@ -1551,16 +1451,15 @@
     }
   }
 
-  /* Reacquire the port after a flash/reset: the USB-Serial/JTAG re-enumerates. */
-  async function reconnectAfterReboot(retries = 8, intervalMs = 1200) {
+  async function reconnectAfterReboot() {
     if (!hasSerial || typeof navigator.serial.getPorts !== "function") return;
-    for (let attempt = 0; attempt < retries; attempt += 1) {
-      await new Promise((r) => window.setTimeout(r, attempt === 0 ? 900 : intervalMs));
-      if (conActive) return;
+    for (let attempt = 0; attempt < 8; attempt += 1) {
+      await new Promise((r) => window.setTimeout(r, 900));
+      if (serialPort) return;
       try {
         const ports = await navigator.serial.getPorts();
         if (ports && ports.length > 0) {
-          const ok = await openConsole(ports[ports.length - 1]);
+          const ok = await connectConsole(ports[ports.length - 1]);
           if (ok) {
             showToast("Reconnected after reboot", "ok");
             return;
@@ -1568,47 +1467,43 @@
         }
       } catch (_) {}
     }
-    appendLog(consoleLog, "[console] click Connect to pick the port", "log-wr");
-  }
-
-  /* Post-flash handoff: fully release esptool locks, wait for re-enumeration,
-   * then open the console on the freshly-enumerated port. */
-  async function handoffAfterFlash(transport) {
-    try { if (transport) await transport.disconnect(); } catch (_) {}
-    try { await teardown(); } catch (_) {}
-    await new Promise((r) => window.setTimeout(r, 900));
-    await reconnectAfterReboot(6, 1200);
   }
 
   if (hasSerial && typeof navigator.serial.addEventListener === "function") {
-    navigator.serial.addEventListener("disconnect", (ev) => {
+    navigator.serial.addEventListener("disconnect", async (ev) => {
       if (serialPort && (!ev.target || ev.target === serialPort)) {
         appendLog(consoleLog, "[console] USB device disconnected", "log-err");
         showToast("Serial device disconnected", "warn");
-        teardown().then(() => setConnState("disconnected", "device lost"));
+        await teardownSerial();
+        setConnState("disconnected", "no port");
       }
     });
   }
 
-  /* Flasher handler */
+  /* Manifest-driven Flasher handler */
   if (flashBtn) {
     flashBtn.addEventListener("click", async () => {
       if (!hasSerial || flashBusy) return;
-      /* If the console owns the port, release it cleanly (single owner) before flashing. */
-      if (serialPort || conActive) {
-        appendLog(flashLog, "[flash] releasing serial console port…", "log-dim");
-        await teardown();
-        setConnState("disconnected", "no port");
+      if (serialPort) {
+        showToast("Disconnect the serial console before flashing", "warn", 3800);
+        appendLog(flashLog, "[flash] console is currently connected — disconnect first", "log-err");
+        return;
       }
 
       flashBusy = true;
       flashBtn.disabled = true;
       if (connectBtn) connectBtn.disabled = true;
+      if (autodetectBanner) autodetectBanner.hidden = true;
       setFlashProgress(0);
       setFlashStep("download", []);
 
       let transport = null;
       try {
+        appendLog(flashLog, "[manifest] loading manifest for " + BOARDS[activeId].label + "...", "log-ev");
+        let man = await loadManifest(activeId);
+        let fileArray = await fetchManifestFiles(activeId, man);
+
+        setFlashStep("connect", ["download"]);
         appendLog(flashLog, "[esptool] loading esptool-js 0.7.1...", "log-ev");
         const mod = await loadEsptoolModule();
         const Transport = mod.Transport || (mod.default && mod.default.Transport);
@@ -1617,10 +1512,8 @@
           throw new Error("esptool-js module missing Transport or ESPLoader");
         }
 
-        setFlashStep("connect", []);
         const port = await navigator.serial.requestPort();
         transport = new Transport(port, true);
-        esptoolTransport = transport;
         const loader = new ESPLoader({
           transport,
           baudrate: 921600,
@@ -1635,29 +1528,34 @@
         });
 
         await loader.main();
-        /* Chip autodetect: flash what the chip actually is, swapping the manifest
-         * if the user selected a different board. */
-        let boardId = selectedBoard;
-        try {
-          const chipName = loader.chip && loader.chip.CHIP_NAME ? loader.chip.CHIP_NAME : "";
-          const detected = detectBoardFromChip(chipName);
-          appendLog(flashLog, "[detect] chip: " + (chipName || "?") + " -> " + (detected || "unknown"), "log-ev");
-          if (detected && detected !== boardId) {
-            appendLog(flashLog, "[detect] selected " + BOARD_LABELS[boardId] + ", detected " +
-              BOARD_LABELS[detected] + " — using " + BOARD_LABELS[detected], "log-ev");
-            showToast("Selected " + BOARD_LABELS[boardId] + ", detected " + BOARD_LABELS[detected] +
-              " — using " + BOARD_LABELS[detected], "warn", 4200);
-            boardId = detected;
-            syncBoardSelector(boardId);
-          }
-        } catch (_) {}
 
-        setFlashStep("download", ["connect"]);
-        appendLog(flashLog, "[download] fetching " + BOARD_LABELS[boardId] + " firmware images...", "log-ev");
-        const { fileArray } = await loadBoardImages(boardId);
+        const detected = (loader.chip && loader.chip.CHIP_NAME) || "";
+        const detectedFamily = resolveChipFamily(detected);
+        if (detectedFamily && CHIP_FAMILY[detectedFamily]) {
+          const selectedFamily = BOARDS[activeId].chip;
+          let targetId = activeId;
+          if (detectedFamily !== selectedFamily) {
+            targetId = detectedFamily === "ESP32-C3" && activeId === "esp32c3o"
+              ? "esp32c3o"
+              : CHIP_FAMILY[detectedFamily];
+          }
+          if (targetId !== activeId && BOARDS[targetId]) {
+            const prevLabel = BOARDS[activeId].label;
+            activeId = targetId;
+            renderBoardSection(activeId);
+            const msg = "Selected " + prevLabel + ", detected " + detected + " — using " + BOARDS[activeId].label;
+            appendLog(flashLog, "[autodetect] " + msg, "log-ev");
+            if (autodetectBanner) {
+              autodetectBanner.textContent = msg;
+              autodetectBanner.hidden = false;
+            }
+            man = await loadManifest(activeId);
+            fileArray = await fetchManifestFiles(activeId, man);
+          }
+        }
 
         setFlashStep("write", ["download", "connect"]);
-        appendLog(flashLog, "[write] flashing " + fileArray.length + " partitions...", "log-ev");
+        appendLog(flashLog, "[write] flashing " + fileArray.length + " partitions for " + BOARDS[activeId].label + "...", "log-ev");
 
         await loader.writeFlash({
           fileArray,
@@ -1676,17 +1574,18 @@
         setFlashStep("reset", ["download", "connect", "write"]);
         setFlashProgress(100);
         await loader.after("hard_reset");
+        await transport.disconnect();
+        transport = null;
         setFlashStep("", ["download", "connect", "write", "reset"]);
+        setConnBoard(BOARDS[activeId].label);
         appendLog(flashLog, "[done] flash complete — hard reset issued", "log-ok");
         showToast("Flash complete! Opening serial console...", "ok", 3600);
 
         const consoleSec = $("#console");
         if (consoleSec) consoleSec.scrollIntoView({ behavior: reducedMotion ? "auto" : "smooth" });
-
-        /* Fully release esptool locks, wait for USB re-enumeration, then reconnect. */
-        await handoffAfterFlash(transport);
-        transport = null;
-        esptoolTransport = null;
+        window.setTimeout(() => {
+          reconnectAfterReboot();
+        }, 1600);
       } catch (err) {
         if (err && err.name === "NotFoundError") {
           appendLog(flashLog, "[cancelled] serial port selection cancelled", "log-dim");
@@ -1697,11 +1596,10 @@
         if (transport) {
           try { await transport.disconnect(); } catch (_) {}
         }
-        esptoolTransport = null;
       } finally {
         flashBusy = false;
         if (flashBtn) flashBtn.disabled = !hasSerial;
-        if (connectBtn) connectBtn.disabled = !hasSerial || Boolean(serialPort);
+        if (connectBtn) connectBtn.disabled = !hasSerial || portOpen;
       }
     });
   }
@@ -1719,12 +1617,11 @@
       if (liveEnabled) {
         stopLivePoll();
       } else {
-        if (!conActive) {
+        if (!serialPort) {
           showToast("Connect serial console first", "warn");
           return;
         }
         startLivePoll();
-        sendSerialCmd("STATS", { silent: true }).catch(() => {});
       }
     });
   }
@@ -1738,7 +1635,7 @@
 
   if (cmdReboot) {
     cmdReboot.addEventListener("click", async () => {
-      if (!window.confirm("Reboot the ESP32-C5 now?")) return;
+      if (!window.confirm("Reboot the board now?")) return;
       try {
         await sendSerialCmd("REBOOT");
       } catch (_) {}
@@ -1747,11 +1644,38 @@
     });
   }
 
-  /* Wi-Fi form */
-  function escapeQuoted(val) {
-    return val.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
+  /* Token row (M6) */
+  if (tokenGet) {
+    tokenGet.addEventListener("click", () => {
+      sendSerialCmd("TOKEN_GET").catch(() => {});
+    });
   }
 
+  if (tokenReveal && tokenInput) {
+    tokenReveal.addEventListener("click", () => {
+      const hidden = tokenInput.type === "password";
+      tokenInput.type = hidden ? "text" : "password";
+      tokenReveal.textContent = hidden ? "Hide" : "Reveal";
+    });
+  }
+
+  if (tokenForm) {
+    tokenForm.addEventListener("submit", async (ev) => {
+      ev.preventDefault();
+      const tok = tokenInput ? tokenInput.value : "";
+      if (tok.length < 8 || tok.length > 64 || /[\r\n]/.test(tok)) {
+        showToast("Token must be 8–64 characters with no newlines", "err");
+        return;
+      }
+      try {
+        await sendSerialCmd('TOKEN_SET "' + escapeQuoted(tok) + '"');
+        await sendSerialCmd("TOKEN_GET", { silent: true }).catch(() => {});
+        showToast("Upload token saved to NVS", "ok");
+      } catch (_) {}
+    });
+  }
+
+  /* Wi-Fi form */
   function isValidIpv4(ip) {
     const parts = ip.trim().split(".");
     if (parts.length !== 4) return false;
@@ -1801,29 +1725,6 @@
       if (!cmd) return;
       rawCmdInput.value = "";
       sendSerialCmd(cmd).catch(() => {});
-    });
-  }
-
-  /* Upload token row: masked value + Reveal + Load + Save (TOKEN_GET / TOKEN_SET) */
-  if (tokenReveal && tokenInput) {
-    tokenReveal.addEventListener("click", () => {
-      const showing = tokenInput.type === "text";
-      tokenInput.type = showing ? "password" : "text";
-      tokenReveal.textContent = showing ? "Reveal" : "Hide";
-      tokenReveal.setAttribute("aria-pressed", showing ? "false" : "true");
-    });
-  }
-  if (tokenGet) {
-    tokenGet.addEventListener("click", () => { sendSerialCmd("TOKEN_GET").catch(() => {}); });
-  }
-  if (tokenSave && tokenInput) {
-    tokenSave.addEventListener("click", () => {
-      const t = tokenInput.value.trim();
-      if (t.length < 8 || t.length > 64) {
-        showToast("Token must be 8–64 characters", "err");
-        return;
-      }
-      sendSerialCmd('TOKEN_SET "' + escapeQuoted(t) + '"').catch(() => {});
     });
   }
 })();

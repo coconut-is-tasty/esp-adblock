@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>ESP-Adblock — Network-Wide DNS Sinkhole on a $7 ESP32-C5</title>
-  <meta name="description" content="Open-source DNS-sinkhole ad-blocker on a $7 Seeed XIAO ESP32-C5. Flash over Web Serial, configure Wi-Fi, and monitor live counters in your browser.">
+  <title>ESP-Adblock — Network-Wide DNS Sinkhole on an ESP32 · v1.0.0 (multi-board M7)</title>
+  <meta name="description" content="Open-source DNS-sinkhole ad-blocker across six ESP32 boards (XIAO ESP32-C5 flagship). In-browser Web Serial flasher, USB serial console, runtime Wi-Fi provisioning, per-device upload token, and a canary-excluded 87,677-domain blocklist.">
   <meta name="theme-color" content="#060b09">
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23060b09'/%3E%3Cpath d='M16 4 6 8.2v7.3c0 6.3 4.3 11.4 10 12.5 5.7-1.1 10-6.2 10-12.5V8.2L16 4Z' fill='%230d1712' stroke='%233ce081' stroke-width='2.2' stroke-linejoin='round'/%3E%3Cpath d='M11.5 16.2 14.6 19.3 20.8 13' fill='none' stroke='%233fc6ea' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="styles.css">
@@ -21,7 +21,7 @@
       <symbol id="i-wrench" viewBox="0 0 24 24"><path d="M14.7 6.3a4.5 4.5 0 0 0-6.2 5.4L4 16.2 7.8 20l4.5-4.5a4.5 4.5 0 0 0 5.4-6.2l-2.6 2.6-3-3 2.6-2.6Z"/></symbol>
       <symbol id="i-book" viewBox="0 0 24 24"><path d="M5 4.5A2.5 2.5 0 0 1 7.5 2H19v17H7.5A2.5 2.5 0 0 0 5 21.5V4.5Z"/><path d="M5 19.5A2.5 2.5 0 0 1 7.5 17H19v5H7.5A2.5 2.5 0 0 1 5 19.5Z"/></symbol>
       <symbol id="i-wifi" viewBox="0 0 24 24"><path d="M2.8 9.2a14 14 0 0 1 18.4 0M6.2 12.8a9 9 0 0 1 11.6 0M9.6 16.4a4.2 4.2 0 0 1 4.8 0"/><circle cx="12" cy="19.2" r="1"/></symbol>
-      <symbol id="i-usb" viewBox="0 0 24 24"><path d="M12 3v14M12 3l-2.5 3h5L12 3ZM12 13l-4.5-2.2V8M12 10.5l4.5-2V6"/><circle cx="7.5" cy="7.2" r="1.2"/><rect x="15.3" y="4.2" width="2.4" height="2.4"/><circle cx="12" cy="19" r="2"/></symbol>
+      <symbol id="i-usb" viewBox="0 0 24 24"><rect x="7" y="9" width="10" height="8" rx="2"/><path d="M9 9V4.2A.7.7 0 0 1 9.7 3.5h4.6a.7.7 0 0 1 .7.7V9"/><path d="M10.7 5.8v1.4M13.3 5.8v1.4M12 17v4"/></symbol>
       <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M5 19h14"/></symbol>
       <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M6 15H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v1"/></symbol>
       <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 5.5 18.5 12 7 18.5V5.5Z"/></symbol>
@@ -63,6 +63,7 @@
         <a href="#internals">Internals</a>
         <a href="#security">Security</a>
         <a href="#troubleshooting">Troubleshooting</a>
+        <a href="#release">Release</a>
       </nav>
 
       <div class="nav-actions">
@@ -93,6 +94,7 @@
       <a href="#internals">09 · Internals</a>
       <a href="#security">10 · Security</a>
       <a href="#troubleshooting">11 · Troubleshooting</a>
+      <a href="#release">12 · Release v1.0.0</a>
       <a href="https://github.com/coconut-is-tasty/esp-adblock" target="_blank" rel="noopener noreferrer">GitHub repository</a>
     </div>
   </header>
@@ -100,9 +102,9 @@
   <main>
     <section class="hero" id="hero">
       <div class="hero-inner" id="heroParallax">
-        <p class="eyebrow hero-stage" style="--d:0">// DNS SINKHOLE · ESP32-C5 · OPEN SOURCE</p>
+        <p class="eyebrow hero-stage" style="--d:0">// DNS SINKHOLE · ESP32 FAMILY · OPEN SOURCE</p>
         <h1 class="hero-title hero-stage" style="--d:1">ESP-<span class="grad-text">Adblock</span></h1>
-        <p class="hero-sub hero-stage" style="--d:2">Network-wide ad blocking on a $7 board. Flash it, configure it, and watch ads die — all in this browser tab. No terminal. No phone. No Raspberry Pi.</p>
+        <p class="hero-sub hero-stage" style="--d:2">Network-wide ad blocking on a $7 board (XIAO C5; other ESP32s from ~$3). Flash it, configure it, and watch ads die — all in this browser tab. No terminal. No phone. No Raspberry Pi.</p>
 
         <div class="typing-row hero-stage" style="--d:3" aria-live="polite">
           <span class="prompt-glyph">&gt;</span>
@@ -111,10 +113,11 @@
 
         <div class="badge-row hero-stage" style="--d:4">
           <span class="badge"><svg class="ico" aria-hidden="true"><use href="#i-book"/></svg>MIT licensed</span>
-          <span class="badge"><svg class="ico" aria-hidden="true"><use href="#i-chip"/></svg>Seeed XIAO ESP32-C5</span>
+          <span class="badge"><svg class="ico" aria-hidden="true"><use href="#i-chip"/></svg>ESP32 family · 6 boards</span>
+          <span class="badge"><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg>XIAO C5 flagship · $7</span>
           <span class="badge"><svg class="ico" aria-hidden="true"><use href="#i-bolt"/></svg>No Raspberry Pi</span>
-          <span class="badge"><svg class="ico" aria-hidden="true"><use href="#i-shield"/></svg>87,679 domains</span>
-          <span class="badge"><svg class="ico" aria-hidden="true"><use href="#i-layers"/></svg>8 MB PSRAM</span>
+          <span class="badge"><svg class="ico" aria-hidden="true"><use href="#i-shield"/></svg>87,677 domains</span>
+          <span class="badge"><svg class="ico" aria-hidden="true"><use href="#i-layers"/></svg>8 MB PSRAM (8 MB boards)</span>
         </div>
 
         <div class="cta-row hero-stage" style="--d:5">
@@ -129,6 +132,10 @@
           <a class="btn btn-ghost" href="#how-it-works">
             <svg class="ico" aria-hidden="true"><use href="#i-route"/></svg>
             <span>How it works</span>
+          </a>
+          <a class="btn btn-ghost" href="#release">
+            <svg class="ico" aria-hidden="true"><use href="#i-download"/></svg>
+            <span>View v1.0.0</span>
           </a>
         </div>
 
@@ -181,7 +188,7 @@
         <section class="sec reveal" id="how-it-works" style="--acc:var(--g)">
           <p class="eyebrow mono">// 01 · HOW IT WORKS</p>
           <h2>DNS sinkhole in three hops</h2>
-          <p class="lead">Every phone, laptop, TV, and smart plug asks DNS for an IP address before opening a connection. ESP-Adblock answers 87,679 known ad and tracker domains with <code>0.0.0.0</code> / <code>::</code> so ads never load; everything else is forwarded to <code>1.1.1.1</code> and cached.</p>
+          <p class="lead">Every phone, laptop, TV, and smart plug asks DNS for an IP address before opening a connection. ESP-Adblock answers 87,677 known ad and tracker domains with <code>0.0.0.0</code> / <code>::</code> so ads never load; everything else is forwarded to <code>1.1.1.1</code> and cached.</p>
 
           <div class="grid-3">
             <article class="card step-card">
@@ -200,7 +207,7 @@
               <div class="step-num mono">STEP 03</div>
               <svg class="ico acc-ico" aria-hidden="true"><use href="#i-globe"/></svg>
               <h3>Clean traffic flows</h3>
-              <p>Allowed names resolve via <code>1.1.1.1</code> and land in a 512-entry PSRAM cache serving both UDP and TCP <code>:53</code> with sub-millisecond hits.</p>
+              <p>Allowed names resolve via <code>1.1.1.1</code> and land in a DNS response cache (512 PSRAM entries on 8 MB boards, a smaller SRAM LRU on no-PSRAM boards) serving both UDP and TCP <code>:53</code> with sub-millisecond hits.</p>
             </article>
           </div>
 
@@ -214,196 +221,121 @@
 
         <section class="sec reveal" id="hardware" style="--acc:var(--c)">
           <p class="eyebrow mono">// 02 · HARDWARE</p>
-          <h2>One thumb-sized $7 board</h2>
-          <p class="lead">Built for the Seeed XIAO ESP32-C5: dual-band Wi-Fi 6, 8 MB PSRAM, 8 MB flash, and native USB-C in a postage-stamp footprint for around $7.</p>
+          <h2>Six ESP32 boards, one DNS sinkhole</h2>
+          <p class="lead">Built around the Seeed XIAO ESP32-C5 (flagship, shipping in v1.0.0) plus five more ESP32 boards (M7, in progress — compiles and host-tested, awaiting hardware sign-off) from ~$3 to ~$7.</p>
 
           <div class="hw-layout">
             <div class="card schematic-card">
-              <svg class="board-svg" viewBox="0 0 280 264" role="img" aria-label="Realistic illustration of Seeed Studio XIAO ESP32-C5 showing USB-C port, C and L status LEDs, 7 castellated gold pads per side, brushed RF shield with seeed studio, Model:XIAO-ESP32-C5, FCC ID:Z4T-XIAOESP32C5, FC, CE, and R 217-252850 markings, R and B buttons, and center U.FL antenna connector">
-                <defs>
-                  <linearGradient id="pcbGrad" x1="0" y1="0" x2="1" y2="1">
-                    <stop offset="0%" stop-color="#232528"/>
-                    <stop offset="50%" stop-color="#141517"/>
-                    <stop offset="100%" stop-color="#0d0e10"/>
-                  </linearGradient>
-                  <linearGradient id="usbGrad" x1="0" y1="0" x2="1" y2="0">
-                    <stop offset="0%" stop-color="#9ca0a6"/>
-                    <stop offset="15%" stop-color="#e8ebef"/>
-                    <stop offset="38%" stop-color="#f8f9fa"/>
-                    <stop offset="68%" stop-color="#cfd3d8"/>
-                    <stop offset="86%" stop-color="#eceef1"/>
-                    <stop offset="100%" stop-color="#898d94"/>
-                  </linearGradient>
-                  <linearGradient id="shieldGrad" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stop-color="#f6f7f9"/>
-                    <stop offset="32%" stop-color="#e7e9ed"/>
-                    <stop offset="78%" stop-color="#dfe2e6"/>
-                    <stop offset="94%" stop-color="#eceef1"/>
-                    <stop offset="100%" stop-color="#b4b8bf"/>
-                  </linearGradient>
-                  <linearGradient id="padGold" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stop-color="#f2d9c9"/>
-                    <stop offset="50%" stop-color="#caa58f"/>
-                    <stop offset="100%" stop-color="#e8c7b3"/>
-                  </linearGradient>
-                  <linearGradient id="btnMetal" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stop-color="#f1f3f5"/>
-                    <stop offset="100%" stop-color="#aeb2b8"/>
-                  </linearGradient>
-                  <clipPath id="shieldClip">
-                    <rect x="79" y="101" width="122" height="99" rx="2.5"/>
-                  </clipPath>
-                  <mask id="castellatedMask">
-                    <rect x="0" y="0" width="280" height="264" fill="#ffffff"/>
-                    <circle cx="58" cy="75" r="4.1" fill="#000000"/>
-                    <circle cx="58" cy="97.6" r="4.1" fill="#000000"/>
-                    <circle cx="58" cy="120.2" r="4.1" fill="#000000"/>
-                    <circle cx="58" cy="142.8" r="4.1" fill="#000000"/>
-                    <circle cx="58" cy="165.4" r="4.1" fill="#000000"/>
-                    <circle cx="58" cy="188" r="4.1" fill="#000000"/>
-                    <circle cx="58" cy="210.6" r="4.1" fill="#000000"/>
-                    <circle cx="222" cy="75" r="4.1" fill="#000000"/>
-                    <circle cx="222" cy="97.6" r="4.1" fill="#000000"/>
-                    <circle cx="222" cy="120.2" r="4.1" fill="#000000"/>
-                    <circle cx="222" cy="142.8" r="4.1" fill="#000000"/>
-                    <circle cx="222" cy="165.4" r="4.1" fill="#000000"/>
-                    <circle cx="222" cy="188" r="4.1" fill="#000000"/>
-                    <circle cx="222" cy="210.6" r="4.1" fill="#000000"/>
-                  </mask>
-                </defs>
-
-                <!-- Matte black XIAO PCB body (1:1 photo-measured 164x194 proportion, H/W = 1.183) -->
-                <g mask="url(#castellatedMask)">
-                  <rect x="58" y="48" width="164" height="194" rx="18" fill="url(#pcbGrad)" stroke="#31353a" stroke-width="1.5"/>
-
-                  <!-- Left 7 castellated gold edge pads -->
-                  <g fill="url(#padGold)">
-                    <rect x="58" y="69" width="15" height="12" rx="5.5"/>
-                    <rect x="58" y="91.6" width="15" height="12" rx="5.5"/>
-                    <rect x="58" y="114.2" width="15" height="12" rx="5.5"/>
-                    <rect x="58" y="136.8" width="15" height="12" rx="5.5"/>
-                    <rect x="58" y="159.4" width="15" height="12" rx="5.5"/>
-                    <rect x="58" y="182" width="15" height="12" rx="5.5"/>
-                    <rect x="58" y="204.6" width="15" height="12" rx="5.5"/>
-                  </g>
-
-                  <!-- Right 7 castellated gold edge pads -->
-                  <g fill="url(#padGold)">
-                    <rect x="207" y="69" width="15" height="12" rx="5.5"/>
-                    <rect x="207" y="91.6" width="15" height="12" rx="5.5"/>
-                    <rect x="207" y="114.2" width="15" height="12" rx="5.5"/>
-                    <rect x="207" y="136.8" width="15" height="12" rx="5.5"/>
-                    <rect x="207" y="159.4" width="15" height="12" rx="5.5"/>
-                    <rect x="207" y="182" width="15" height="12" rx="5.5"/>
-                    <rect x="207" y="204.6" width="15" height="12" rx="5.5"/>
-                  </g>
-                </g>
-
-                <!-- Top left C LED and top right L LED -->
-                <rect x="82" y="55" width="7.5" height="10.5" rx="1.4" fill="#9ca0a6" stroke="#2c2f34" stroke-width="0.9"/>
-                <rect x="83.4" y="57.7" width="4.7" height="5.2" rx="0.8" fill="#d8dbe0"/>
-                <text x="85.8" y="77.5" text-anchor="middle" fill="#e5e8ec" font-family="system-ui, sans-serif" font-size="8.6" font-weight="600">C</text>
-
-                <rect x="190.5" y="55" width="7.5" height="10.5" rx="1.4" fill="#9ca0a6" stroke="#2c2f34" stroke-width="0.9"/>
-                <rect x="191.9" y="57.7" width="4.7" height="5.2" rx="0.8" fill="#3ce081" class="board-led"/>
-                <text x="194.2" y="77.5" text-anchor="middle" fill="#e5e8ec" font-family="system-ui, sans-serif" font-size="8.6" font-weight="600">L</text>
-
-                <!-- Protruding brushed stainless USB Type-C receptacle (1:1 photo-measured 81x68) -->
-                <rect x="99.5" y="22" width="81" height="68" rx="4" fill="url(#usbGrad)" stroke="#7c8087" stroke-width="1"/>
-                <rect x="99.5" y="22" width="81" height="4.8" rx="2" fill="#5e6269"/>
-                <rect x="91.5" y="81.5" width="10" height="9.5" rx="2" fill="#c9cdd3" stroke="#575b61" stroke-width="0.9"/>
-                <rect x="178.5" y="81.5" width="10" height="9.5" rx="2" fill="#c9cdd3" stroke="#575b61" stroke-width="0.9"/>
-                <rect x="120.5" y="66.5" width="12.5" height="4.5" rx="1.4" fill="#8b9097" stroke="#5a5e64" stroke-width="0.7"/>
-                <rect x="147" y="66.5" width="12.5" height="4.5" rx="1.4" fill="#8b9097" stroke="#5a5e64" stroke-width="0.7"/>
-                <path d="M117.5 90v-5.5a3.8 3.8 0 0 1 3.8-3.8h10.8a3.8 3.8 0 0 1 3.8 3.8V90M144 90v-5.5a3.8 3.8 0 0 1 3.8-3.8h10.8a3.8 3.8 0 0 1 3.8 3.8V90" fill="none" stroke="#6c7077" stroke-width="1"/>
-
-                <!-- Row of fine shield contacts under USB-C -->
-                <path d="M94 94.5h92" stroke="#858991" stroke-width="2.1" stroke-dasharray="1.8 2.2"/>
-
-                <!-- Brushed metal RF shield can (1:1 photo-measured 126x103) -->
-                <rect x="77" y="99" width="126" height="103" rx="3.5" fill="url(#shieldGrad)" stroke="#8d9198" stroke-width="1.2"/>
-                <rect x="79.2" y="101.2" width="121.6" height="98.6" rx="2.5" fill="none" stroke="#ffffff" stroke-opacity="0.65" stroke-width="1"/>
-
-                <!-- Laser-etched markings locked inside shieldClip with exact cross-platform fit -->
-                <g clip-path="url(#shieldClip)">
-                  <text x="140" y="116.5" text-anchor="middle" textLength="104" lengthAdjust="spacingAndGlyphs" fill="#212326" font-family="system-ui, -apple-system, sans-serif" font-size="13.8" font-weight="800">seeed studio</text>
-                  <text x="140" y="126.5" text-anchor="middle" textLength="104" lengthAdjust="spacingAndGlyphs" fill="#292c30" font-family="system-ui, -apple-system, sans-serif" font-size="7.4" font-weight="600">Model:XIAO-ESP32-C5</text>
-                  <text x="140" y="135.2" text-anchor="middle" textLength="106" lengthAdjust="spacingAndGlyphs" fill="#292c30" font-family="system-ui, -apple-system, sans-serif" font-size="6.8" font-weight="600">FCC ID:Z4T-XIAOESP32C5</text>
-
-                  <!-- FC mark -->
-                  <g transform="translate(86.5 140) scale(0.95 0.86)" fill="none" stroke="#1d1f22" stroke-width="4.2" stroke-linecap="butt" stroke-linejoin="miter">
-                    <path d="M2 30V3h18M2 15h14"/>
-                    <path d="M44 10a13 13 0 1 0 0 14"/>
-                    <path d="M42 13.5a8 8 0 1 0 0 7" stroke-width="3.2"/>
-                  </g>
-
-                  <!-- CE mark -->
-                  <g transform="translate(142.5 140.5) scale(0.95 0.86)" fill="none" stroke="#1d1f22" stroke-width="4.2" stroke-linecap="butt">
-                    <path d="M20 4a13 13 0 1 0 0 24"/>
-                    <path d="M44 4a13 13 0 1 0 0 24M32 16h11"/>
-                  </g>
-
-                  <!-- TELEC Giteki symbol + [R] + 217-252850 comfortably fitted inside shield -->
-                  <g transform="translate(85.5 170.5)">
-                    <circle cx="10.2" cy="10.2" r="9.1" fill="none" stroke="#1d1f22" stroke-width="1.8"/>
-                    <path d="M4.6 8h11.2M6.7 11.1h7M10.2 11.1V17.6M7.9 14.6h4.6M10.2 2a8 8 0 0 1 5.9 2.7" fill="none" stroke="#1d1f22" stroke-width="1.55" stroke-linecap="round"/>
-                    <rect x="23.8" y="4.3" width="11.2" height="12" rx="1.2" fill="none" stroke="#1d1f22" stroke-width="1.3"/>
-                    <text x="29.4" y="13.4" text-anchor="middle" fill="#1d1f22" font-family="system-ui, sans-serif" font-size="8.6" font-weight="700">R</text>
-                    <text x="38.5" y="14" textLength="64" lengthAdjust="spacingAndGlyphs" fill="#1d1f22" font-family="system-ui, sans-serif" font-size="9.4" font-weight="600">217-252850</text>
-                  </g>
-                </g>
-
-                <!-- Bottom row: R button, U.FL coaxial connector, B button -->
-                <text x="74.5" y="226" text-anchor="middle" fill="#e5e8ec" font-family="system-ui, sans-serif" font-size="9.2" font-weight="600">R</text>
-                <g transform="translate(85 210)">
-                  <rect x="0" y="0" width="29" height="21.5" rx="2.5" fill="url(#btnMetal)" stroke="#4c5056" stroke-width="1"/>
-                  <circle cx="14.5" cy="10.75" r="5.6" fill="#2c2f34" stroke="#181a1d" stroke-width="0.9"/>
-                </g>
-
-                <!-- Center U.FL / IPEX antenna connector -->
-                <g transform="translate(128 209)">
-                  <rect x="0" y="0" width="24" height="23.5" rx="3" fill="#efe9e4" stroke="#9ea2a8" stroke-width="1"/>
-                  <circle cx="12" cy="11.75" r="7.8" fill="none" stroke="#c8c2bc" stroke-width="2"/>
-                  <circle cx="12" cy="11.75" r="2.5" fill="#d9a173"/>
-                </g>
-
-                <g transform="translate(166 210)">
-                  <rect x="0" y="0" width="29" height="21.5" rx="2.5" fill="url(#btnMetal)" stroke="#4c5056" stroke-width="1"/>
-                  <circle cx="14.5" cy="10.75" r="5.6" fill="#2c2f34" stroke="#181a1d" stroke-width="0.9"/>
-                </g>
-                <text x="205.5" y="226" text-anchor="middle" fill="#e5e8ec" font-family="system-ui, sans-serif" font-size="9.2" font-weight="600">B</text>
-              </svg>
+              <svg class="board-svg espressif-svg" viewBox="-8 10 256 240" role="img" aria-label="Espressif Systems logo">
+  <path fill="#e8362d" fill-rule="evenodd" d="M80.5,125.2L76.0,127.8L73.2,131.5L72.5,135.0L73.0,139.0L74.0,141.2L77.8,144.8L81.5,146.0L86.0,145.8L89.2,144.0L91.8,141.5L92.8,139.8L93.5,136.8L92.8,131.5L91.0,128.8L88.2,126.5L85.2,125.2Z M63.2,70.5L60.2,74.5L58.0,79.0L57.0,82.5L56.5,86.5L56.8,92.0L59.0,100.0L64.2,107.5L68.5,110.8L74.8,113.8L82.5,115.0L88.0,116.8L94.0,120.8L98.0,125.0L101.8,132.2L103.0,138.8L102.0,147.2L99.0,153.0L99.8,154.0L107.5,159.0L114.5,160.5L120.5,160.5L122.8,155.0L124.8,146.8L125.0,137.5L123.8,128.5L121.5,121.5L118.5,115.5L113.8,109.0L106.8,102.2L96.0,96.0L90.2,94.0L81.8,92.8L78.8,90.2L78.5,87.2L79.0,85.8L81.5,83.8L83.0,83.8L96.2,86.8L101.2,88.8L107.2,92.0L114.8,97.5L122.0,105.2L124.8,109.0L129.0,116.8L133.0,129.5L133.8,135.0L133.8,145.5L133.0,150.8L132.0,153.5L132.0,154.8L132.5,155.2L144.5,158.5L150.0,156.8L154.8,154.5L156.0,144.5L155.8,132.0L153.8,120.8L150.8,111.2L146.8,102.8L141.8,94.5L136.5,88.0L130.2,81.8L120.5,74.0L109.2,68.0L99.2,64.2L90.0,62.2L82.0,61.8L74.5,63.0L68.2,66.2Z M62.2,40.8L56.0,49.5L50.0,61.2L47.0,70.0L45.2,77.5L44.2,84.8L44.0,94.2L44.5,101.2L46.0,110.5L50.0,123.5L57.2,137.2L63.2,145.2L70.2,152.5L80.2,160.5L86.8,164.5L95.5,168.5L109.2,172.8L116.5,173.8L127.2,174.2L142.5,172.8L150.2,170.8L156.2,168.5L165.0,164.5L171.2,160.8L178.2,155.5L183.5,150.8L183.5,150.0L179.8,146.2L179.0,146.2L175.5,149.8L167.8,155.8L154.0,163.0L140.2,167.0L132.2,168.0L125.0,168.2L111.5,167.0L97.8,163.0L84.5,156.0L77.5,150.8L72.2,146.0L67.8,141.2L63.0,135.0L58.8,128.2L55.8,121.8L51.8,109.2L50.0,95.2L50.8,80.8L53.0,70.5L55.8,62.8L59.0,56.2L63.8,48.5L66.8,44.5L71.8,39.2L71.8,38.2L68.5,35.0L67.5,35.0Z M78.0,42.2L77.8,52.2L78.2,52.8L83.5,52.8L91.8,53.8L100.8,55.8L110.0,58.8L117.0,62.0L128.0,68.8L136.5,75.8L142.8,82.0L148.0,88.5L152.8,95.8L157.0,104.0L159.8,110.8L163.0,122.0L165.0,139.5L174.8,139.8L176.0,138.8L183.5,129.2L185.8,125.2L185.8,122.5L184.5,116.0L181.8,105.8L175.8,91.2L170.8,82.2L164.2,73.0L153.5,61.0L140.5,50.2L128.5,43.0L118.0,38.0L101.5,33.0L93.5,31.5L92.5,31.8L85.5,36.0Z M118.2,24.0L117.0,26.8L117.0,28.5L127.5,32.8L141.0,40.0L155.2,50.8L164.0,59.2L170.2,66.5L178.0,77.5L185.0,90.5L189.0,100.5L189.8,100.8L193.2,99.5L193.8,98.5L194.0,93.2L193.8,86.5L192.8,79.2L190.8,71.5L188.8,65.8L185.8,59.5L176.8,46.8L169.0,39.2L163.8,35.2L157.2,31.2L147.2,27.0L134.5,24.0Z"/>
+  <path fill="#e9f4ec" fill-rule="evenodd" d="M239.8,198.5L223.5,198.5L221.5,199.2L219.0,201.8L218.0,205.0L218.2,237.5L223.8,237.2L223.8,220.2L224.2,219.8L238.2,219.8L238.8,219.2L238.8,215.5L238.2,214.5L224.2,214.5L223.8,213.8L224.0,205.2L225.5,204.0L239.8,204.0Z M212.0,198.5L207.2,198.8L207.0,199.2L207.2,237.8L212.8,237.5L212.8,199.2Z M181.8,199.0L179.8,200.2L178.0,202.8L177.5,205.2L177.5,213.8L178.0,216.2L180.0,219.0L183.0,220.5L194.5,220.8L196.0,222.8L195.8,231.0L195.2,231.8L193.8,232.5L178.2,232.5L177.5,233.2L177.5,237.5L196.0,237.8L198.0,237.0L200.8,234.2L201.5,232.0L201.5,220.2L200.8,218.2L199.0,216.0L196.2,214.8L184.5,214.2L183.2,212.5L183.2,205.5L184.5,204.0L199.5,204.0L200.0,203.5L200.0,199.2L199.5,198.5L184.2,198.5Z M152.8,199.0L150.8,200.2L149.0,202.5L148.5,205.2L148.5,214.0L149.0,216.2L151.5,219.5L154.0,220.5L165.5,220.8L167.0,222.8L166.8,230.8L165.8,232.0L164.8,232.5L149.2,232.5L148.5,233.2L148.5,237.5L167.8,237.5L169.8,236.5L171.0,235.2L172.5,232.0L172.5,220.5L171.8,218.2L170.2,216.2L168.2,215.0L165.8,214.5L156.0,214.5L155.0,214.0L154.2,212.5L154.2,205.5L155.5,204.0L170.5,204.0L171.0,203.5L171.0,199.2L170.5,198.5L155.2,198.5Z M124.8,199.0L122.8,200.2L121.0,202.5L120.5,205.2L120.5,231.0L121.0,233.5L123.5,236.8L124.2,236.8L125.8,237.8L142.8,237.8L143.2,237.5L143.2,233.2L142.5,232.5L128.2,232.5L126.5,231.2L126.2,220.2L127.0,219.8L140.5,219.8L141.0,219.2L141.0,215.2L140.5,214.5L127.0,214.5L126.2,213.8L126.2,205.5L127.5,204.0L142.5,204.0L143.2,203.5L143.2,199.2L142.5,198.5L127.2,198.5Z M91.8,198.5L91.2,199.0L91.2,237.5L96.5,237.8L97.0,237.2L97.0,222.5L97.5,222.0L104.5,222.0L106.5,223.0L107.8,224.5L108.8,227.0L110.8,237.2L111.2,237.8L117.0,237.5L114.2,225.8L112.8,222.8L111.5,221.5L113.8,219.2L114.8,217.2L115.0,205.2L114.8,203.2L114.0,201.8L112.5,200.0L111.0,199.0L108.5,198.5Z M97.5,203.8L107.5,203.8L109.0,205.0L109.2,214.8L108.2,216.2L107.2,216.8L97.5,216.8L97.0,216.2L96.8,204.8Z M81.8,199.0L79.8,198.5L61.8,198.8L61.5,237.5L67.2,237.5L67.2,223.2L67.8,222.8L80.2,222.5L83.5,221.0L85.5,218.5L86.0,216.2L85.8,203.2L84.8,201.2Z M67.5,204.0L78.5,203.8L80.0,205.0L80.2,215.5L79.2,217.0L68.2,217.2L67.2,216.5Z M36.2,199.0L33.0,201.5L32.0,204.0L32.2,216.0L33.0,217.5L35.0,219.5L37.2,220.5L49.0,220.8L50.0,221.8L50.2,222.8L50.2,230.2L50.0,231.2L48.2,232.5L32.2,232.5L32.0,237.5L51.2,237.5L54.5,235.2L55.8,232.8L55.8,219.5L54.8,217.5L51.8,215.0L49.5,214.5L39.5,214.5L37.8,213.2L37.8,205.2L39.2,204.0L53.5,204.0L54.2,203.5L54.2,199.2L53.5,198.5L39.0,198.5Z M8.2,199.0L5.0,201.5L4.0,204.2L4.2,233.2L5.2,235.0L7.0,236.8L9.5,237.8L26.2,237.8L26.8,237.0L26.5,233.0L26.0,232.5L11.5,232.5L9.8,231.2L9.8,220.2L10.2,219.8L24.2,219.8L24.8,219.0L24.5,215.0L24.0,214.5L10.2,214.5L9.8,213.8L9.8,205.5L10.8,204.2L11.8,203.8L26.0,204.0L26.5,203.5L26.5,199.0L26.0,198.5L11.0,198.5Z"/>
+</svg>
             </div>
 
             <div class="spec-grid">
               <div class="card spec-item">
                 <span class="mono spec-k">Radio</span>
-                <strong class="spec-v">2.4 + 5 GHz</strong>
-                <span class="spec-d">Dual-band Wi-Fi 6 station &amp; soft-AP</span>
+                <strong class="spec-v">Wi-Fi 4 / Wi-Fi 6</strong>
+                <span class="spec-d">2.4 GHz across all targets; dual-band 2.4 + 5 GHz on XIAO C5</span>
               </div>
               <div class="card spec-item">
-                <span class="mono spec-k">PSRAM</span>
-                <strong class="spec-v">8 MB</strong>
-                <span class="spec-d">Holds the 512-entry DNS response cache</span>
+                <span class="mono spec-k">Cache</span>
+                <strong class="spec-v">PSRAM or SRAM LRU</strong>
+                <span class="spec-d">512-entry PSRAM ring on 8 MB boards; compact SRAM LRU on 4 MB boards</span>
               </div>
               <div class="card spec-item">
                 <span class="mono spec-k">Flash</span>
-                <strong class="spec-v">8 MB</strong>
-                <span class="spec-d">Custom layout with 5.94 MB blocklist slot</span>
+                <strong class="spec-v">4 MB / 8 MB</strong>
+                <span class="spec-d">Holds firmware + the full 87,677-domain memory-mapped blocklist</span>
               </div>
               <div class="card spec-item">
-                <span class="mono spec-k">USB-C</span>
-                <strong class="spec-v">Native JTAG-serial</strong>
-                <span class="spec-d">Flashing and line console with zero bridge chip</span>
+                <span class="mono spec-k">USB</span>
+                <strong class="spec-v">Native USB or UART</strong>
+                <span class="spec-d">Native USB needs no driver; classic ESP32 uses CP210x / CH340 bridge</span>
               </div>
             </div>
           </div>
+
+          <h3>Supported boards</h3>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Board</th>
+                  <th>Chip</th>
+                  <th>Flash / PSRAM</th>
+                  <th>USB / Boot</th>
+                  <th>Cores / OLED</th>
+                  <th>OTA / Blocks</th>
+                  <th>Status</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><strong>XIAO ESP32-C5</strong></td>
+                  <td><code>ESP32-C5</code></td>
+                  <td>8 MB / 8 MB PSRAM</td>
+                  <td>Native USB · <code>0x2000</code></td>
+                  <td>1 core · no OLED</td>
+                  <td>OTA (<code>boot_app0</code> @<code>0xE000</code>) · 5.94 MB</td>
+                  <td><span class="status-pill ship">shipping &amp; tested</span></td>
+                </tr>
+                <tr>
+                  <td><strong>ESP32 Dev Module</strong></td>
+                  <td><code>ESP32</code></td>
+                  <td>4 MB / no PSRAM</td>
+                  <td>UART bridge (CP210x/CH340) · <code>0x1000</code></td>
+                  <td>2 cores · no OLED</td>
+                  <td>Single-app (no <code>boot_app0</code>) · 4 MB layout</td>
+                  <td><span class="status-pill await">awaiting sign-off</span></td>
+                </tr>
+                <tr>
+                  <td><strong>ESP32-C3 SuperMini</strong></td>
+                  <td><code>ESP32-C3</code></td>
+                  <td>4 MB / no PSRAM</td>
+                  <td>Native USB · <code>0x0</code></td>
+                  <td>1 core · no OLED</td>
+                  <td>Single-app · 4 MB layout</td>
+                  <td><span class="status-pill await">awaiting sign-off</span></td>
+                </tr>
+                <tr>
+                  <td><strong>ESP32-C3 SuperMini OLED</strong></td>
+                  <td><code>ESP32-C3</code></td>
+                  <td>4 MB / no PSRAM</td>
+                  <td>Native USB · <code>0x0</code></td>
+                  <td>1 core · SSD1306 128×64 I2C</td>
+                  <td>Single-app · 4 MB layout</td>
+                  <td><span class="status-pill await">awaiting sign-off</span></td>
+                </tr>
+                <tr>
+                  <td><strong>XIAO ESP32-C6</strong></td>
+                  <td><code>ESP32-C6</code></td>
+                  <td>4 MB / no PSRAM</td>
+                  <td>Native USB · <code>0x0</code></td>
+                  <td>1 core · Wi-Fi 6 · no OLED</td>
+                  <td>Single-app (no boot_app0) · 4 MB layout</td>
+                  <td><span class="status-pill await">awaiting sign-off</span></td>
+                </tr>
+                <tr>
+                  <td><strong>ESP32-S3 Dev Module</strong></td>
+                  <td><code>ESP32-S3</code></td>
+                  <td>8 MB / 8 MB PSRAM</td>
+                  <td>Native USB · <code>0x0</code></td>
+                  <td>2 cores · no OLED</td>
+                  <td>OTA · 5.94 MB</td>
+                  <td><span class="status-pill await">awaiting sign-off</span></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <p class="footnote"><strong>OLED note:</strong> The <code>ESP32-C3 SuperMini OLED</code> target drives an onboard SSD1306 128×64 I2C screen showing the board's IP address and live blocked count.</p>
 
           <div class="grid-2">
             <div class="callout callout-amber">
               <svg class="ico" aria-hidden="true"><use href="#i-alert"/></svg>
               <div>
-                <strong>Use a data USB-C cable:</strong> Charge-only cables omit the D+/D− wires and are the #1 cause of failed flashes. If no serial port shows up, swap cables first.
+                <strong>Use a data USB cable (and bridge driver if needed):</strong> Charge-only cables omit D+/D− wires and are the #1 cause of failed flashes. Native-USB boards need no bridge driver; the classic ESP32 uses a CP210x or CH340 UART bridge.
               </div>
             </div>
             <div class="callout callout-cyan">
@@ -421,49 +353,12 @@
               <p>Keep the antenna clear of metal enclosures and router shields, aiming for Wi-Fi RSSI better than <code>−70 dBm</code> so DNS replies stay snappy across the house.</p>
             </div>
           </div>
-
-          <h3 style="margin-top:28px">Supported boards (multi-board, M7)</h3>
-          <p class="lead">The firmware is one source tree built for six boards. <b>Only the XIAO ESP32-C5 is shipping and hardware-tested</b>; the other five compile and pass host tests and are marked <i>awaiting hardware sign-off</i>.</p>
-          <div class="table-wrap">
-            <table>
-              <thead><tr><th>Board</th><th>Flash</th><th>PSRAM</th><th>USB</th><th>Bootloader</th><th>OLED</th><th>Caveats</th></tr></thead>
-              <tbody>
-                <tr><td><b>XIAO ESP32-C5</b></td><td>8 MB</td><td>8 MB</td><td>native USB</td><td><code>0x2000</code></td><td>no</td><td>shipping · tested. 8 MB layout, 512-entry PSRAM cache.</td></tr>
-                <tr><td>ESP32 Dev Module</td><td>4 MB</td><td>none</td><td>UART bridge (CP210x/CH340)</td><td><code>0x1000</code></td><td>no</td><td>4 MB layout (smaller blocklist, 2.3 MB); no PSRAM → 96-entry SRAM cache; flasher uses DTR/RTS to enter bootloader.</td></tr>
-                <tr><td>ESP32-C3 SuperMini</td><td>4 MB</td><td>none</td><td>native USB-CDC</td><td><code>0x0</code></td><td>no</td><td>4 MB layout; no PSRAM → SRAM cache; USB-CDC-on-boot enabled so the console works over native USB.</td></tr>
-                <tr><td>ESP32-C3 SuperMini + OLED</td><td>4 MB</td><td>none</td><td>native USB-CDC</td><td><code>0x0</code></td><td>yes (SSD1306)</td><td>Same as C3 plus a minimal 128×64 I2C status screen (IP + blocked/queries).</td></tr>
-                <tr><td>XIAO ESP32-C6</td><td>4 MB</td><td>none</td><td>native USB-CDC</td><td><code>0x0</code></td><td>no</td><td>Wi-Fi 6; core offers only 4 MB flash; PSRAM cache is runtime-detected (SRAM fallback if absent).</td></tr>
-                <tr><td>ESP32-S3 Dev Module</td><td>8 MB</td><td>8 MB</td><td>native USB-CDC</td><td><code>0x0</code></td><td>no</td><td>8 MB layout, PSRAM cache, dual-core.</td></tr>
-              </tbody>
-            </table>
-          </div>
         </section>
 
         <section class="sec reveal" id="flash" style="--acc:var(--g)">
           <p class="eyebrow mono">// 03 · FLASH FIRMWARE</p>
           <h2>Flash from this browser tab</h2>
-          <p class="lead">The browser writes all 5 binary images directly over Web Serial — works in recent Chrome, Edge, Brave, Opera, and Firefox builds with Web Serial support.</p>
-
-          <div class="card board-pick" id="boardPick">
-            <label class="field">
-              <span class="mono">SELECT YOUR BOARD</span>
-              <select id="boardSelect" class="mono">
-                <option value="esp32c5" selected>Seeed XIAO ESP32-C5 (shipping · tested)</option>
-                <option value="esp32">ESP32 Dev Module (classic · UART bridge)</option>
-                <option value="esp32c3">ESP32-C3 SuperMini</option>
-                <option value="esp32c3o">ESP32-C3 SuperMini + SSD1306 OLED</option>
-                <option value="esp32c6">Seeed XIAO ESP32-C6</option>
-                <option value="esp32s3">ESP32-S3 Dev Module</option>
-              </select>
-            </label>
-            <p class="footnote" id="boardStatus">The chip is auto-detected after Connect — if you pick the wrong board, the flasher switches to the detected chip's firmware.</p>
-            <div class="table-wrap">
-              <table id="boardSpecTable">
-                <thead><tr><th>Flash</th><th>PSRAM</th><th>USB</th><th>Bootloader</th><th>Cores</th><th>OLED</th><th>Hardware status</th></tr></thead>
-                <tbody id="boardSpecBody"></tbody>
-              </table>
-            </div>
-          </div>
+          <p class="lead">The browser fetches the selected board's manifest and writes firmware images plus the 87,677-domain blocklist directly over Web Serial — works in recent Chrome, Edge, Brave, Opera, and Firefox builds with Web Serial support.</p>
 
           <div class="card toolcard" id="flasherCard">
             <div class="toolcard-head">
@@ -471,8 +366,21 @@
                 <svg class="ico acc-ico" aria-hidden="true"><use href="#i-usb"/></svg>
                 <span class="mono">WEB FLASHER · ESPTOOL-JS 0.7.1</span>
               </div>
-              <span class="mono tool-hint">pick USB JTAG/serial debug unit</span>
+              <label class="board-select mono" for="boardSelect">
+                <span>Board</span>
+                <select id="boardSelect" aria-label="Target ESP32 board">
+                  <option value="esp32c5" selected>XIAO ESP32-C5 (shipping)</option>
+                  <option value="esp32">ESP32 Dev Module (M7)</option>
+                  <option value="esp32c3">ESP32-C3 SuperMini (M7)</option>
+                  <option value="esp32c3o">ESP32-C3 SuperMini OLED (M7)</option>
+                  <option value="esp32c6">XIAO ESP32-C6 (M7)</option>
+                  <option value="esp32s3">ESP32-S3 Dev Module (M7)</option>
+                </select>
+              </label>
+              <span class="mono tool-hint">pick your board's USB serial port</span>
             </div>
+
+            <div class="autodetect-banner" id="autodetectBanner" hidden></div>
 
             <ol class="flash-steps mono" id="flashSteps">
               <li data-step="download"><span>1</span>Download</li>
@@ -500,7 +408,7 @@
               <svg class="ico" aria-hidden="true"><use href="#i-alert"/></svg>
               <div>
                 <strong>Web Serial API is unavailable in this browser.</strong>
-                <p>Open this page in a desktop Chromium browser (Chrome, Edge, Brave, Opera) or a Web Serial-enabled Firefox build, or download the 5 images below and flash with the manual <code>esptool</code> command.</p>
+                <p>Open this page in a desktop Chromium browser (Chrome, Edge, Brave, Opera) or a Web Serial-enabled Firefox build, or download the images below and flash with the manual <code>esptool</code> command.</p>
               </div>
             </div>
 
@@ -518,7 +426,7 @@
                   <th>Purpose</th>
                 </tr>
               </thead>
-              <tbody id="offsetTableBody">
+              <tbody id="boardTableBody">
                 <tr>
                   <td><code>bootloader.bin</code></td>
                   <td><code>0x2000</code></td>
@@ -541,13 +449,13 @@
                   <td><code>app.bin</code></td>
                   <td><code>0x10000</code></td>
                   <td>~1.06 MB</td>
-                  <td>ESP-Adblock M5 firmware image</td>
+                  <td>ESP-Adblock M6 firmware image</td>
                 </tr>
                 <tr>
                   <td><code>blocklist.bin</code></td>
                   <td><code>0x210000</code></td>
                   <td>701 KB</td>
-                  <td>Compiled binary hash set (87,679 domains)</td>
+                  <td>Compiled binary hash set (87,677 domains)</td>
                 </tr>
               </tbody>
             </table>
@@ -561,7 +469,7 @@
                 <span>Copy</span>
               </button>
             </div>
-            <pre><code id="manualCmd">esptool --chip esp32c5 --baud 921600 write_flash -z \
+            <pre id="boardManualPre"><code>esptool --chip esp32c5 --baud 921600 write_flash -z \
   0x2000   firmware/esp32c5/bootloader.bin \
   0x8000   firmware/esp32c5/partitions.bin \
   0xE000   firmware/esp32c5/boot_app0.bin \
@@ -569,35 +477,35 @@
   0x210000 firmware/esp32c5/blocklist.bin</code></pre>
           </div>
 
-          <div class="dl-grid" id="dlGrid">
-            <a class="card dl-card" data-dl="bootloader.bin" href="firmware/esp32c5/bootloader.bin" download>
+          <div class="dl-grid" id="boardDlGrid">
+            <a class="card dl-card" href="firmware/esp32c5/bootloader.bin" download>
               <svg class="ico acc-ico" aria-hidden="true"><use href="#i-download"/></svg>
-              <span class="mono dl-name" data-dl-name>firmware/esp32c5/bootloader.bin</span>
-              <span class="mono dl-meta" data-dl-meta>0x2000</span>
+              <span class="mono dl-name">firmware/esp32c5/bootloader.bin</span>
+              <span class="mono dl-meta">0x2000 · ~22 KB</span>
             </a>
-            <a class="card dl-card" data-dl="partitions.bin" href="firmware/esp32c5/partitions.bin" download>
+            <a class="card dl-card" href="firmware/esp32c5/partitions.bin" download>
               <svg class="ico acc-ico" aria-hidden="true"><use href="#i-download"/></svg>
-              <span class="mono dl-name" data-dl-name>firmware/esp32c5/partitions.bin</span>
-              <span class="mono dl-meta" data-dl-meta>0x8000</span>
+              <span class="mono dl-name">firmware/esp32c5/partitions.bin</span>
+              <span class="mono dl-meta">0x8000 · 3 KB</span>
             </a>
-            <a class="card dl-card" data-dl="boot_app0.bin" href="firmware/esp32c5/boot_app0.bin" download>
+            <a class="card dl-card" href="firmware/esp32c5/boot_app0.bin" download>
               <svg class="ico acc-ico" aria-hidden="true"><use href="#i-download"/></svg>
-              <span class="mono dl-name" data-dl-name>firmware/esp32c5/boot_app0.bin</span>
-              <span class="mono dl-meta" data-dl-meta>0xE000</span>
+              <span class="mono dl-name">firmware/esp32c5/boot_app0.bin</span>
+              <span class="mono dl-meta">0xE000 · 8 KB</span>
             </a>
-            <a class="card dl-card" data-dl="app.bin" href="firmware/esp32c5/app.bin" download>
+            <a class="card dl-card" href="firmware/esp32c5/app.bin" download>
               <svg class="ico acc-ico" aria-hidden="true"><use href="#i-download"/></svg>
-              <span class="mono dl-name" data-dl-name>firmware/esp32c5/app.bin</span>
-              <span class="mono dl-meta" data-dl-meta>0x10000</span>
+              <span class="mono dl-name">firmware/esp32c5/app.bin</span>
+              <span class="mono dl-meta">0x10000 · ~1.06 MB</span>
             </a>
-            <a class="card dl-card" data-dl="blocklist.bin" href="firmware/esp32c5/blocklist.bin" download>
+            <a class="card dl-card" href="firmware/esp32c5/blocklist.bin" download>
               <svg class="ico acc-ico" aria-hidden="true"><use href="#i-download"/></svg>
-              <span class="mono dl-name" data-dl-name>firmware/esp32c5/blocklist.bin</span>
-              <span class="mono dl-meta" data-dl-meta>0x210000</span>
+              <span class="mono dl-name">firmware/esp32c5/blocklist.bin</span>
+              <span class="mono dl-meta">0x210000 · 701 KB / 87,677</span>
             </a>
           </div>
 
-          <p class="footnote">If auto-reset misses ROM download mode, do the <code>BOOT+RESET</code> bootloader dance (hold <code>BOOT</code>, tap <code>RESET</code>, release <code>BOOT</code>) and close any other open serial monitors before clicking Flash.</p>
+          <p class="footnote">Native-USB boards auto-enter ROM download mode; the classic ESP32 (UART bridge) uses DTR/RTS (handled by <code>esptool-js</code>). If auto-reset misses, do the <code>BOOT+RESET</code> dance (hold <code>BOOT</code>, tap <code>RESET</code>, release <code>BOOT</code>) and close any other open serial monitors before clicking Flash.</p>
         </section>
 
         <section class="sec reveal" id="configure-wifi" style="--acc:var(--v)">
@@ -620,7 +528,7 @@
             </article>
           </div>
 
-          <p class="footnote">A static IP outside your router's DHCP pool is strongly recommended (for example <code>192.168.1.53</code>) so clients never lose their DNS target after a lease renewal.</p>
+          <p class="footnote">A static IP outside your router's DHCP pool is strongly recommended (for example <code>192.168.1.53</code>) so clients never lose their DNS target after a lease renewal. The console header below shows the connected board, and the soft-AP setup portal also offers an optional Upload token field (leave blank to keep the auto-generated token).</p>
 
           <div class="callout callout-amber">
             <svg class="ico" aria-hidden="true"><use href="#i-alert"/></svg>
@@ -632,8 +540,8 @@
 
         <section class="sec reveal" id="console" style="--acc:var(--g)">
           <p class="eyebrow mono">// 05 · SERIAL CONSOLE</p>
-          <h2>Talk to M5 over native USB</h2>
-          <p class="lead">The M5 line protocol runs at <code>115200</code> baud over native USB-Serial/JTAG for live counters, provisioning, and diagnostics.</p>
+          <h2>Talk to the board over native USB</h2>
+          <p class="lead">The line protocol (v1, extended in M6 with per-device <code>TOKEN_GET</code> / <code>TOKEN_SET</code>) runs at <code>115200</code> baud over the board's serial port (native USB or UART bridge) for live counters, provisioning, upload-token management, and diagnostics.</p>
 
           <div class="card toolcard" id="consoleCard">
             <div class="console-head">
@@ -641,6 +549,7 @@
                 <span class="status-dot" id="connDot" aria-hidden="true"></span>
                 <span class="mono" id="connLabel">Disconnected</span>
                 <span class="mono conn-port" id="connPort">no port</span>
+                <span class="mono conn-board" id="connBoard" hidden></span>
               </div>
               <div class="conn-btns">
                 <button class="btn btn-primary btn-xs" id="connectBtn" type="button">
@@ -709,17 +618,20 @@
               </div>
             </form>
 
-            <form class="wifi-form token-row" id="tokenForm" novalidate>
+            <form class="wifi-form" id="tokenForm" novalidate>
               <div class="form-row">
                 <label class="field">
-                  <span class="mono">Upload token (per-device, POST /upload auth)</span>
-                  <input id="tokenInput" type="password" autocomplete="off" maxlength="64" placeholder="TOKEN_GET to load, or type a new 8–64 char token">
+                  <span class="mono">Upload token</span>
+                  <input id="tokenInput" type="password" autocomplete="off" placeholder="Load to read, edit to rotate">
                 </label>
               </div>
               <div class="form-check-row">
-                <button class="btn btn-ghost btn-xs" id="tokenReveal" type="button" aria-pressed="false">Reveal</button>
-                <button class="btn btn-primary btn-xs" id="tokenSave" type="button">Save token</button>
-                <button class="btn btn-secondary btn-xs" id="tokenGet" type="button">Load token</button>
+                <span class="mono subtle-text">8–64 chars · stored in NVS · the old baked default is rejected once set</span>
+                <div class="conn-btns">
+                  <button class="btn btn-secondary btn-sm" id="tokenGet" type="button">Load</button>
+                  <button class="btn btn-ghost btn-sm" id="tokenReveal" type="button">Reveal</button>
+                  <button class="btn btn-primary btn-sm" id="tokenSave" type="submit">Save</button>
+                </div>
               </div>
             </form>
 
@@ -740,15 +652,15 @@
                 <div><code>WIFI_SET "ssid" "pass"</code> → saves DHCP credentials to NVS and connects</div>
                 <div><code>WIFI_SET_STATIC "ssid" "pass" ip gw mask</code> → saves static IPv4 config and connects</div>
                 <div><code>WIFI_CLEAR</code> → wipes stored Wi-Fi settings and opens setup soft-AP</div>
-                <div><code>REBOOT</code> → restarts ESP32-C5 cleanly</div>
-                <div><code>TOKEN_GET</code> → <code>OK token="&lt;t&gt;"</code></div>
-                <div><code>TOKEN_SET "&lt;t&gt;"</code> → <code>OK saved</code> (8–64 chars)</div>
+                <div><code>TOKEN_GET</code> → <code>OK token="..."</code></div>
+                <div><code>TOKEN_SET "&lt;token&gt;"</code> → <code>OK saved</code> (8–64 chars)</div>
+                <div><code>REBOOT</code> → restarts the board cleanly</div>
                 <div><code>EVENT ...</code> → async lines (<code>wifi_connected</code>, <code>wifi_failed</code>, <code>prov_started</code>, <code>prov_done</code>)</div>
               </div>
             </details>
           </div>
 
-          <p class="footnote">The console auto-connects ~1.6 s after a successful flash. Seeing <code>ERR unknown_cmd</code> means the board is still running pre-M5 firmware — reflash from section 03.</p>
+          <p class="footnote">The console auto-connects ~1.6 s after a successful flash. Seeing <code>ERR unknown_cmd</code> means the board is still running pre-M5 firmware (lacks the line protocol) — reflash from section 03.</p>
         </section>
 
         <section class="sec reveal" id="point-dns" style="--acc:var(--c)">
@@ -857,7 +769,7 @@
   "blocked": 1194,
   "forwarded": 3024,
   "cached": 1872,
-  "blocklist": 87679,
+  "blocklist": 87677,
   "heap_free": 182440,
   "uptime_ms": 8641200
 }</code></pre>
@@ -871,13 +783,13 @@
                 <span>Copy</span>
               </button>
             </div>
-            <pre><code>python3 tools/make_blocklist.py --fetch
+            <pre><code>python3 tools/make_blocklist.py --fetch --exclude tools/canaries.txt
 curl -X POST --data-binary @data/stevenblack_hosts.bin \
-  -H 'X-Blocklist-Token: &lt;token&gt;' \
+  -H 'X-Blocklist-Token: &lt;your-per-device-token&gt;' \
   http://&lt;ip&gt;:8080/upload</code></pre>
           </div>
 
-          <p class="footnote">Running <code>STATS</code> over serial returns the exact same counters as <code>/stats</code>. During <code>/upload</code>, the new binary swaps behind the lookup mutex so DNS keeps serving uninterrupted.</p>
+          <p class="footnote">Running <code>STATS</code> over serial returns the exact same counters as <code>/stats</code>. During <code>/upload</code>, the new binary swaps behind the lookup mutex so DNS keeps serving uninterrupted. The upload token is per-device (generated on first boot, stored in NVS, manageable via <code>TOKEN_GET</code> / <code>TOKEN_SET</code> or the setup portal), and the old baked default is rejected.</p>
         </section>
 
         <section class="sec reveal" id="anti-adblock" style="--acc:var(--r)">
@@ -923,7 +835,7 @@ curl -X POST --data-binary @data/stevenblack_hosts.bin \
               <svg class="ico acc-ico" aria-hidden="true"><use href="#i-wrench"/></svg>
               <div>
                 <h3>Exclude canaries + re-upload</h3>
-                <p>Allowlist false-positive canary domains with <code>make_blocklist.py --exclude tools/canaries.txt</code> (suffix-matched), regenerate the binary list, and push it over <code>/upload</code> with your per-device token in seconds.</p>
+                <p>Run <code>python3 tools/make_blocklist.py --fetch --exclude tools/canaries.txt</code> and push over <code>/upload</code> with your per-device token. The shipped default already excludes 2 canaries (87,677 domains) — see <a href="https://github.com/coconut-is-tasty/esp-adblock/blob/main/docs/CANARIES.md" target="_blank" rel="noopener noreferrer"><code>docs/CANARIES.md</code></a>.</p>
               </div>
             </article>
             <article class="card compact-card">
@@ -946,7 +858,7 @@ curl -X POST --data-binary @data/stevenblack_hosts.bin \
         <section class="sec reveal" id="internals" style="--acc:var(--v)">
           <p class="eyebrow mono">// 09 · INTERNALS</p>
           <h2>Partition layout and runtime design</h2>
-          <p class="lead">Custom partitions carve out a dedicated 5.94 MB memory-mapped <code>blocks</code> region so 87,679 domains stay in flash instead of eating heap.</p>
+          <p class="lead">Custom partitions carve out a dedicated 5.94 MB memory-mapped <code>blocks</code> region so 87,677 domains stay in flash instead of eating heap.</p>
 
           <div class="card flashmap-card">
             <div class="flashmap-bar mono" aria-label="8 MB flash partition layout">
@@ -965,13 +877,19 @@ curl -X POST --data-binary @data/stevenblack_hosts.bin \
               <li><span class="dot fm-app"></span>app <code>0x10000</code> 2MB</li>
               <li><span class="dot fm-blocks"></span>blocks <code>0x210000</code> 5.94MB</li>
             </ul>
+            <p class="footnote">8 MB boards (C5/S3); 4 MB boards (ESP32 / C3 / C3-OLED / C6) use a single-app layout with blocks at 0x1B0000 — the flasher loads the authoritative per-board manifest.</p>
           </div>
 
-          <div class="grid-3">
+          <div class="grid-2">
             <article class="card">
               <svg class="ico acc-ico" aria-hidden="true"><use href="#i-chip"/></svg>
-              <h3>PSRAM cache</h3>
-              <p>A fixed ring of <code>512 × 536 B = 274 KB</code> in PSRAM caches full wire-format DNS replies without heap fragmentation.</p>
+              <h3>PSRAM cache &amp; SRAM fallback</h3>
+              <p>A fixed ring of <code>512 × 536 B = 274 KB</code> in PSRAM caches full wire-format DNS replies on 8 MB boards, falling back to a smaller internal-SRAM LRU on no-PSRAM boards.</p>
+            </article>
+            <article class="card">
+              <svg class="ico acc-ico" aria-hidden="true"><use href="#i-layers"/></svg>
+              <h3>Board abstraction</h3>
+              <p>Build-time <code>BOARD_ID</code> selects the partition CSV, while runtime <code>esp_psram_get_size()</code> and <code>esp_flash_get_size()</code> override flags so a mis-flagged board still behaves.</p>
             </article>
             <article class="card">
               <svg class="ico acc-ico" aria-hidden="true"><use href="#i-lock"/></svg>
@@ -993,9 +911,10 @@ curl -X POST --data-binary @data/stevenblack_hosts.bin \
                 <span>Copy</span>
               </button>
             </div>
-            <pre><code>[boot] esp-adblock M5 (protocol v1) on ESP32-C5
+            <pre><code>[boot] esp-adblock M6 (protocol v1)
+[cfg] per-device upload token ready (NVS)
 [psram] 8388608 B detected; cache allocated 512 x 536 B (274 KB)
-[blocks] mmap @ 0x210000 ok: 87679 domains (701 KB)
+[blocks] mmap @ 0x210000 ok: 87677 domains (701 KB)
 [wifi] EVENT wifi_connected ip=192.168.1.53 mode=static rssi=-54
 [dns] listening on udp/:53 and tcp/:53 -> upstream 1.1.1.1:53
 [http] control server listening on :8080 (/stats, /upload, /reset-wifi)</code></pre>
@@ -1015,8 +934,8 @@ curl -X POST --data-binary @data/stevenblack_hosts.bin \
             </article>
             <article class="card">
               <svg class="ico acc-ico" aria-hidden="true"><use href="#i-shield"/></svg>
-              <h3>Per-device, token-gated <code>/upload</code></h3>
-              <p>Each board generates a unique random 16-hex upload token on first boot and stores it in NVS (<code>cfg/token</code>). Replacing the blocklist requires matching that <code>X-Blocklist-Token</code> header — a token baked into the firmware is no longer shared across devices. Read or rotate it from the console (<code>TOKEN_GET</code> / <code>TOKEN_SET</code>).</p>
+              <h3>Per-device upload token</h3>
+              <p>A random token is generated on first boot and stored in NVS <code>cfg/token</code>. Read or rotate it via <code>TOKEN_GET</code> / <code>TOKEN_SET</code> or the setup portal; <code>/upload</code> matches the per-device token and rejects the old baked default, and <code>secrets.h</code> is gitignored so release binaries embed no token.</p>
             </article>
             <article class="card">
               <svg class="ico acc-ico" aria-hidden="true"><use href="#i-wifi"/></svg>
@@ -1047,7 +966,7 @@ curl -X POST --data-binary @data/stevenblack_hosts.bin \
             </details>
             <details class="acc-item">
               <summary><span><code>dig @&lt;ip&gt; example.com</code> times out</span></summary>
-              <p>Verify your computer and the ESP32-C5 are on the same subnet and that guest Wi-Fi or AP client isolation is turned off.</p>
+              <p>Verify your computer and the board are on the same subnet and that guest Wi-Fi or AP client isolation is turned off.</p>
             </details>
             <details class="acc-item">
               <summary><span>No serial port appears in the browser chooser</span></summary>
@@ -1066,18 +985,82 @@ curl -X POST --data-binary @data/stevenblack_hosts.bin \
               <p>The board is running pre-M5 firmware without the v1 line protocol. Reflash M5 in section 03.</p>
             </details>
             <details class="acc-item">
-              <summary><span>Which browsers support Web Flasher and Serial Console?</span></summary>
-              <p>Both tools feature-detect <code>navigator.serial</code> live. Browsers with Web Serial enable the buttons automatically; others show the manual <code>esptool</code> fallback and direct binary downloads.</p>
+              <summary><span>I lost or want to rotate my upload token</span></summary>
+              <p>Connect in the console (§05) and click <strong>Load</strong> (<code>TOKEN_GET</code>) or <strong>Save</strong> (<code>TOKEN_SET</code>, 8–64 chars). Running <code>WIFI_CLEAR</code> does not erase the token because it lives in a separate NVS namespace.</p>
+            </details>
+            <details class="acc-item">
+              <summary><span><code>/upload</code> returns <code>401 bad token</code></span></summary>
+              <p>Send the board's per-device token in <code>X-Blocklist-Token</code>, not the old default — read it via <code>TOKEN_GET</code> in §05.</p>
+            </details>
+            <details class="acc-item">
+              <summary><span>Classic ESP32 won't enter bootloader / no port</span></summary>
+              <p>Install the CP210x or CH340 USB-UART driver for your OS. <code>esptool-js</code> toggles DTR/RTS automatically; if it still misses, try the <code>BOOT+RESET</code> dance.</p>
+            </details>
+            <details class="acc-item">
+              <summary><span>Native-USB board: console shows no data</span></summary>
+              <p>The firmware must be built with USB-CDC-on-boot enabled for that board. Reflash the matching target from §03.</p>
+            </details>
+            <details class="acc-item">
+              <summary><span>No-PSRAM board</span></summary>
+              <p>The DNS cache falls back to a smaller internal-SRAM LRU. Ad blocking and upstream forwarding still work normally, just with fewer cached replies.</p>
+            </details>
+            <details class="acc-item">
+              <summary><span>C3 SuperMini OLED</span></summary>
+              <p>The SSD1306 128×64 screen displays the board's IP address and blocked count; if blank, verify I2C wiring and that the <code>esp32c3o</code> build was flashed.</p>
             </details>
             <details class="acc-item">
               <summary><span>Wrong bootloader offset / chip mismatch</span></summary>
-              <p>The flasher reads the chip's <code>CHIP_NAME</code> after Connect and switches to the detected board's firmware automatically (a banner "selected X, detected Y — using Y" appears in the log). If it doesn't, select the board manually in the <a href="#flash">board selector</a> above. Classic ESP32 needs the DTR/RTS enter-bootloader path (handled by esptool-js over the UART bridge).</p>
+              <p>The flasher autodetects the connected chip family and switches targets automatically; if it doesn't, select the matching board manually in §03.</p>
             </details>
             <details class="acc-item">
-              <summary><span>4 MB board: smaller blocklist / no PSRAM</span></summary>
-              <p>ESP32, ESP32-C3 and ESP32-C6 use the 4 MB layout (<code>custom4</code>): the <code>blocks</code> partition holds about 303k hashes (2.3 MB), and with no PSRAM the DNS cache falls back to a 96-entry SRAM LRU. ESP32-C5 / ESP32-S3 keep the full 701 KB list and the 512-entry PSRAM cache.</p>
+              <summary><span>Which browsers support Web Flasher and Serial Console?</span></summary>
+              <p>Both tools feature-detect <code>navigator.serial</code> live. Browsers with Web Serial enable the buttons automatically; others show the manual <code>esptool</code> fallback and direct binary downloads.</p>
             </details>
           </div>
+        </section>
+
+        <section class="sec reveal" id="release" style="--acc:var(--v)">
+          <p class="eyebrow mono">// 12 · RELEASE V1.0.0</p>
+          <h2>Download v1.0.0</h2>
+          <p class="lead">First public release with the XIAO ESP32-C5 shipping and hardware-tested. Flash straight from this browser or grab the offline release bundle.</p>
+
+          <div class="dl-grid">
+            <a class="card dl-card" href="https://github.com/coconut-is-tasty/esp-adblock/releases/download/v1.0.0/esp-adblock-firmware-v1.0.0.zip" target="_blank" rel="noopener noreferrer">
+              <svg class="ico acc-ico" aria-hidden="true"><use href="#i-download"/></svg>
+              <span class="mono dl-name">esp-adblock-firmware-v1.0.0.zip</span>
+              <span class="mono dl-meta">5 images + FLASH_INSTRUCTIONS.txt + QUICKSTART.txt</span>
+            </a>
+            <a class="card dl-card" href="https://github.com/coconut-is-tasty/esp-adblock/releases/download/v1.0.0/blocklist-2026-12-16.bin" target="_blank" rel="noopener noreferrer">
+              <svg class="ico acc-ico" aria-hidden="true"><use href="#i-download"/></svg>
+              <span class="mono dl-name">blocklist-2026-12-16.bin</span>
+              <span class="mono dl-meta">0x210000 · 87,677 domains · canary-excluded</span>
+            </a>
+            <a class="card dl-card" href="#flash">
+              <svg class="ico acc-ico" aria-hidden="true"><use href="#i-bolt"/></svg>
+              <span class="mono dl-name">Web install</span>
+              <span class="mono dl-meta">one click · no toolchain</span>
+            </a>
+          </div>
+
+          <div class="card">
+            <h3>v1.0.0 changelog</h3>
+            <ol class="step-list">
+              <li><strong>M6 per-device token:</strong> <code>TOKEN_GET</code> / <code>TOKEN_SET</code> over serial + setup portal support; <code>/upload</code> rejects the old baked default.</li>
+              <li><strong>M6 canary exclusion:</strong> Default blocklist trims 2 false-positive canary domains to <code>87,677</code> domains.</li>
+              <li><strong>M5 USB-serial protocol + in-browser console:</strong> 115200-baud v1 line protocol, live counters, and runtime Wi-Fi/static-IP forms.</li>
+              <li><strong>M4 runtime provisioning / universal binary:</strong> Zero baked Wi-Fi credentials; NVS persistence plus soft-AP setup portal.</li>
+              <li><strong>M3 token-gated live upload:</strong> Atomic blocklist swaps over HTTP <code>POST /upload</code> without reflashing firmware.</li>
+            </ol>
+          </div>
+
+          <div class="callout callout-cyan">
+            <svg class="ico" aria-hidden="true"><use href="#i-info"/></svg>
+            <div>
+              <strong>Per-device token:</strong> each board generates its own upload token on first boot — read/rotate it in the console (§05) or the setup portal; never distribute a binary that embeds a token.
+            </div>
+          </div>
+
+          <p class="footnote">Multi-board (M7) is in progress: v1.0.0 assets are the XIAO ESP32-C5; per-board bundles land with v1.1.0 after hardware sign-off.</p>
         </section>
       </div>
     </div>
@@ -1094,7 +1077,9 @@ curl -X POST --data-binary @data/stevenblack_hosts.bin \
           <a href="https://github.com/coconut-is-tasty/esp-adblock" target="_blank" rel="noopener noreferrer">GitHub</a>
           <a href="https://github.com/coconut-is-tasty/esp-adblock/blob/main/CONTRIBUTING.md" target="_blank" rel="noopener noreferrer">CONTRIBUTING.md</a>
           <a href="https://github.com/coconut-is-tasty/esp-adblock/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">LICENSE</a>
-          <a href="https://github.com/coconut-is-tasty/esp-adblock/blob/main/SERIAL_PROTOCOL.md" target="_blank" rel="noopener noreferrer">SERIAL_PROTOCOL.md</a>
+          <a href="https://github.com/coconut-is-tasty/esp-adblock/blob/main/docs/SERIAL_PROTOCOL.md" target="_blank" rel="noopener noreferrer">SERIAL_PROTOCOL.md</a>
+          <a href="https://github.com/coconut-is-tasty/esp-adblock/releases/tag/v1.0.0" target="_blank" rel="noopener noreferrer">Release v1.0.0</a>
+          <a href="https://github.com/coconut-is-tasty/esp-adblock/releases" target="_blank" rel="noopener noreferrer">All releases</a>
         </div>
       </div>
       <p class="footer-credit mono">MIT Licensed · built by coconut-is-tasty</p>
