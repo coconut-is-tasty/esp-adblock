@@ -1,0 +1,12 @@
+{
+  "standard": {
+    "target": 250000,
+    "hard_cap": 303102,
+    "region_bytes": 2424832
+  },
+  "max": {
+    "target": 600000,
+    "hard_cap": 778238,
+    "region_bytes": 6225920
+  }
+}

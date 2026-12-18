@@ -1,0 +1,9 @@
+# Max tier source list (priority order, highest trust first) — 8 MB boards only.
+# Format: <type> <url> <cache_file>
+# Cache lives at lists/cache/<cache_file> (git-ignored, never delete).
+#
+# Upstream migrations verified 2026-12-18 (same bare-domain format):
+#   Hagezi moved domains/pro.txt -> wildcard/pro-onlydomains.txt (236,496 entries).
+#   OISD moved big.oisd.nl/domains -> sjhgvr/oisd domainswild2_big.txt.
+domains  https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/pro-onlydomains.txt   hagezi_pro.txt
+domains  https://raw.githubusercontent.com/sjhgvr/oisd/main/domainswild2_big.txt                       oisd_big.txt

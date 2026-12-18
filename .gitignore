@@ -29,6 +29,9 @@ blocklist.bin
 # --- per-board build scratch (M7 build_matrix.py) ---
 out_matrix/
 
+# --- blocklist source cache (M8: local download cache, never commit) ---
+lists/cache/
+
 # --- local secrets (never commit real Wi-Fi creds) ---
 secrets.h
 

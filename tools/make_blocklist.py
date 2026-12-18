@@ -1,35 +1,40 @@
 #!/usr/bin/env python3
-"""make_blocklist.py - Build blocklist.bin from a hosts file. STDLIB ONLY.
+"""make_blocklist.py - Build ESPH blocklist.bin from hosts/domains sources. STDLIB ONLY.
 
-Input formats accepted per line:
-    0.0.0.0 domain.com
-    127.0.0.1 domain.com
-    domain.com            (plain domain)
-    # comment / blank lines ignored
+Two modes:
 
-Output (little-endian):
+1) Legacy single-file mode (unchanged ESPH byte format):
+       python3 tools/make_blocklist.py [--input FILE | --fetch] [--out blocklist.bin]
+                                       [--refresh] [--exclude LISTFILE]
+
+2) Tiered mode (M8):
+       python3 tools/make_blocklist.py --tier standard \
+           --sources lists/sources.standard.txt \
+           [--prefer-cache|--offline] [--out data/blocklist-standard.bin]
+
+   Sources are parsed in priority order, normalized, deduplicated, pruned of
+   redundant subdomains (firmware lookup is suffix-matched), allowlisted
+   (suffix-matched), capped by dropping lowest-priority sources wholesale, and
+   checked against lists/must_resolve.txt before writing the binary.
+
+Output (little-endian, byte-format identical to M2/M6/M7):
     offset 0 : char magic[4]   = "ESPH"
-    offset 4 : uint32 version
+    offset 4 : uint32 version  = 1
     offset 8 : uint32 count
-    offset 12: uint32 reserved (0)
+    offset 12: uint32 reserved = 0
     offset 16: uint64 hashes[count]   sorted ascending, FNV-1a 64 of normalized name
-
-Hashing/normalization are IDENTICAL to src/hash.c and tools/gen_embedded.py:
-  - lowercase
-  - strip one trailing dot
-  - hash the ASCII bytes of the dot-joined name
-
-Download policy: exactly ONE list by default (StevenBlack unified). The text is
-cached to disk and reused; use --refresh to force a re-download.
-
-Usage:
-    python3 tools/make_blocklist.py [--input FILE | --fetch] [--out blocklist.bin]
-                                    [--refresh] [--exclude LISTFILE]
 """
 import argparse
+import datetime
+import hashlib
+import ipaddress
+import json
 import os
+import re
+import ssl
 import struct
 import sys
+import urllib.error
 import urllib.request
 
 FNV_OFFSET = 0xCBF29CE484222325
@@ -39,14 +44,70 @@ MASK64 = (1 << 64) - 1
 HEADER_MAGIC = b"ESPH"
 HEADER_VERSION = 1
 HEADER_SIZE = 16
-# "blocks" partition is 6,225,920 bytes -> (size - 16)/8 = 778,238 hashes.
+# Legacy default: 8 MB "blocks" partition (6,225,920 bytes) -> 778,238 hashes.
 PARTITION_BYTES = 0x5F0000
 CAPACITY = (PARTITION_BYTES - HEADER_SIZE) // 8
 
 DEFAULT_URL = "https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts"
-# Cache lives at <repo>/data/stevenblack_hosts.txt (git-ignored; reused across runs).
 _REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+LISTS_DIR = os.path.join(_REPO_ROOT, "lists")
+CACHE_DIR = os.path.join(LISTS_DIR, "cache")
 CACHE_PATH = os.path.join(_REPO_ROOT, "data", "stevenblack_hosts.txt")
+
+LABEL_RE = re.compile(r"^[a-z0-9-]+$")
+LOCAL_ONLY_NAMES = {
+    "localhost",
+    "local",
+    "broadcasthost",
+    "localhost.localdomain",
+    "ip6-localhost",
+    "ip6-loopback",
+}
+
+# Verified license metadata. Copyleft (GPL/AGPL) sources are flagged loudly in
+# reports and in lists/manifest.json and require human approval before shipping
+# a public release asset containing their domains.
+LICENSE_INFO = {
+    "peterlowe.txt": {
+        "license": "Custom (McRae General Public License v4.r53; non-commercial)",
+        "license_url": "https://pgl.yoyo.org/license/",
+        "copyleft": False,
+    },
+    "stevenblack.txt": {
+        "license": "MIT",
+        "license_url": "https://github.com/StevenBlack/hosts/blob/master/license.txt",
+        "copyleft": False,
+    },
+    "urlhaus.txt": {
+        "license": "abuse.ch Terms of Use (fair use; Auth-Key required)",
+        "license_url": "https://abuse.ch/terms-of-use/",
+        "copyleft": False,
+    },
+    "hagezi_multi.txt": {
+        "license": "GPL-3.0",
+        "license_url": "https://github.com/hagezi/dns-blocklists/blob/main/LICENSE",
+        "copyleft": True,
+    },
+    "hagezi_pro.txt": {
+        "license": "GPL-3.0",
+        "license_url": "https://github.com/hagezi/dns-blocklists/blob/main/LICENSE",
+        "copyleft": True,
+    },
+    "oisd_small.txt": {
+        "license": "GPL-3.0",
+        "license_url": "https://github.com/sjhgvr/oisd/blob/main/LICENSE",
+        "copyleft": True,
+    },
+    "oisd_big.txt": {
+        "license": "GPL-3.0",
+        "license_url": "https://github.com/sjhgvr/oisd/blob/main/LICENSE",
+        "copyleft": True,
+    },
+}
+
+
+class BlocklistError(Exception):
+    pass
 
 
 def fnv1a64(data: bytes) -> int:
@@ -57,136 +118,622 @@ def fnv1a64(data: bytes) -> int:
     return h
 
 
-def normalize(name: str):
+def normalize(name: str) -> str:
+    """Lowercase + strip one trailing dot (legacy helper)."""
     name = name.strip().lower()
     if name.endswith("."):
         name = name[:-1]
     return name
 
 
-def parse_domain(line: str):
-    line = line.strip()
-    if not line or line.startswith("#"):
-        return None
-    # strip inline comment
-    if "#" in line:
-        line = line.split("#", 1)[0].strip()
-    if not line:
-        return None
-    parts = line.split()
-    if len(parts) >= 2 and parts[0] in ("0.0.0.0", "127.0.0.1", "::", "::1"):
-        name = parts[1]
-    elif len(parts) == 1:
-        name = parts[0]
-    else:
+def validate_domain(name: str):
+    """Return normalized valid domain, or None if rejected."""
+    if not name:
         return None
     name = normalize(name)
-    if not name or "." not in name:
+    if not name or len(name) > 253:
         return None
-    # reject obvious hosts-file directives / localhost
-    if name in ("localhost", "localhost.localdomain", "broadcasthost",
-                "local", "ip6-localhost", "ip6-loopback", "0.0.0.0"):
+    if name in LOCAL_ONLY_NAMES or name == "localhost":
         return None
+    # Drop IPv4/IPv6 literals.
     try:
-        name.encode("ascii")
-    except UnicodeEncodeError:
+        ipaddress.ip_address(name)
         return None
+    except ValueError:
+        pass
+    if "." not in name:
+        return None
+    labels = name.split(".")
+    for lab in labels:
+        if not lab or len(lab) > 63:
+            return None
+        if not LABEL_RE.match(lab):
+            return None
     return name
 
 
-def fetch(url: str, refresh: bool, insecure: bool = False) -> str:
-    os.makedirs(os.path.dirname(CACHE_PATH), exist_ok=True)
-    if os.path.exists(CACHE_PATH) and not refresh:
-        print("[fetch] using cached", CACHE_PATH)
-        return CACHE_PATH
-    print("[fetch] downloading", url, "(one-time; will cache)")
-    req = urllib.request.Request(url, headers={"User-Agent": "esp-adblock/1.0"})
-    try:
-        with urllib.request.urlopen(req, timeout=60) as r:
-            data = r.read()
-    except urllib.error.URLError as e:
-        msg = str(e)
-        if "CERTIFICATE_VERIFY_FAILED" in msg and not insecure:
-            print("[fetch] TLS cert verify failed (framework Python often ships no CA bundle).")
-            print("[fetch] Re-run with --insecure to fetch anyway, or use a Python with certs.")
-            raise
-        if insecure and "CERTIFICATE_VERIFY_FAILED" in msg:
-            print("[fetch] WARNING: --insecure, skipping TLS verification")
-            import ssl
-            ctx = ssl.create_default_context()
-            ctx.check_hostname = False
-            ctx.verify_mode = ssl.CERT_NONE
-            with urllib.request.urlopen(req, timeout=60, context=ctx) as r:
-                data = r.read()
-        else:
-            raise
-    with open(CACHE_PATH, "wb") as f:
-        f.write(data)
-    print("[fetch] cached %d bytes" % len(data))
-    return CACHE_PATH
+def parse_record(line: str, fmt: str):
+    """Parse one source line. Returns normalized domain or None (rejected/skipped)."""
+    s = line.rstrip("\r\n").strip()
+    if not s or s.startswith("#") or s.startswith("!"):
+        return None
+    if fmt == "hosts":
+        parts = s.split()
+        if len(parts) != 2 or parts[0] not in ("0.0.0.0", "127.0.0.1"):
+            return None
+        return validate_domain(parts[1])
+    if fmt == "domains":
+        # Bare one-per-line: reject any embedded whitespace, wildcard, scheme,
+        # URL path, etc. (validation also restricts to [a-z0-9.-]).
+        if len(s.split()) != 1:
+            return None
+        return validate_domain(s)
+    raise ValueError("unknown source format: %s" % fmt)
 
 
-def load_domains(path: str):
-    names = set()
-    with open(path, "r", encoding="utf-8", errors="replace") as f:
-        for line in f:
-            d = parse_domain(line)
-            if d:
-                names.add(d)
-    return names
+def parse_domain(line: str):
+    """Legacy single-file parser: hosts line or bare domain."""
+    s = line.rstrip("\r\n").strip()
+    if not s or s.startswith("#") or s.startswith("!"):
+        return None
+    parts = s.split()
+    if len(parts) == 2 and parts[0] in ("0.0.0.0", "127.0.0.1"):
+        return validate_domain(parts[1])
+    if len(parts) == 1:
+        return validate_domain(parts[0])
+    return None
 
 
 def load_exclude(path: str):
-    """Load an exclusion (canary) list: one domain per line; comments allowed."""
+    """Load an exclusion/allowlist file: one domain per line; comments allowed."""
     out = set()
     with open(path, "r", encoding="utf-8", errors="replace") as f:
         for line in f:
             line = line.split("#", 1)[0].strip()
             if not line:
                 continue
-            name = normalize(line.split()[0])
-            if name and "." in name:
-                out.add(name)
+            d = validate_domain(line.split()[0])
+            if d:
+                out.add(d)
     return out
 
 
 def is_excluded(name: str, excl: set) -> bool:
-    """Suffix-match: exclude if `name` equals a canary or is a subdomain of one."""
+    """Suffix-match: exclude if name equals an entry or is a subdomain of one."""
     if not excl:
         return False
     labels = name.split(".")
-    # walk suffix labels: a.b.c -> a.b.c, b.c, c (never match bare TLDs unless listed)
+    # Walk suffixes with at least two labels so bare TLDs never match.
     for i in range(len(labels) - 1):
-        cand = ".".join(labels[i:])
-        if cand in excl:
+        if ".".join(labels[i:]) in excl:
             return True
     return False
 
 
-def main() -> int:
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--input", help="hosts/plain file to parse")
-    ap.add_argument("--fetch", action="store_true", help="download default list (StevenBlack)")
-    ap.add_argument("--refresh", action="store_true", help="force re-download")
-    ap.add_argument("--insecure", action="store_true",
-                    help="skip TLS verification for the download (framework Python without CA certs)")
-    ap.add_argument("--exclude", help="file of domains to skip (suffix-matched, e.g. canaries.txt)")
-    ap.add_argument("--out", default="blocklist.bin")
-    args = ap.parse_args()
+def prune_redundant(domains: set) -> set:
+    """Drop any entry whose parent suffix is also in the set (no invented parents)."""
+    out = set()
+    for d in domains:
+        labels = d.split(".")
+        redundant = False
+        # Check every proper parent suffix (keeping at least two labels).
+        for i in range(1, len(labels) - 1):
+            if ".".join(labels[i:]) in domains:
+                redundant = True
+                break
+        if not redundant:
+            out.add(d)
+    return out
 
+
+def fetch(url: str, refresh: bool, insecure: bool = False) -> str:
+    """Legacy StevenBlack download into data/stevenblack_hosts.txt."""
+    os.makedirs(os.path.dirname(CACHE_PATH), exist_ok=True)
+    if os.path.exists(CACHE_PATH) and not refresh:
+        print("[fetch] using cached", CACHE_PATH)
+        return CACHE_PATH
+    print("[fetch] downloading", url, "(one-time; will cache)")
+    data = _http_get(url, insecure)
+    with open(CACHE_PATH, "wb") as f:
+        f.write(data)
+    print("[fetch] cached %d bytes" % len(data))
+    return CACHE_PATH
+
+
+def _http_get(url: str, insecure: bool = False) -> bytes:
+    req = urllib.request.Request(url, headers={"User-Agent": "esp-adblock/2.0"})
+    try:
+        with urllib.request.urlopen(req, timeout=60) as r:
+            return r.read()
+    except urllib.error.URLError as e:
+        msg = str(e)
+        if "CERTIFICATE_VERIFY_FAILED" in msg:
+            if not insecure:
+                raise BlocklistError(
+                    "TLS cert verify failed fetching %s (re-run with --insecure "
+                    "or populate lists/cache/)" % url)
+            print("[fetch] WARNING: --insecure, skipping TLS verification")
+            ctx = ssl._create_unverified_context()
+            with urllib.request.urlopen(req, timeout=60, context=ctx) as r:
+                return r.read()
+        raise BlocklistError("fetch failed for %s: %s" % (url, e))
+
+
+def load_sources_file(path: str):
+    rows = []
+    with open(path, "r", encoding="utf-8") as f:
+        for lineno, raw in enumerate(f, 1):
+            line = raw.split("#", 1)[0].strip()
+            if not line:
+                continue
+            cols = line.split()
+            if len(cols) != 3:
+                raise BlocklistError("%s:%d: expected '<type> <url> <cache_file>'" %
+                                     (path, lineno))
+            fmt, url, cache_file = cols
+            if fmt not in ("hosts", "domains"):
+                raise BlocklistError("%s:%d: unsupported source type %r" %
+                                     (path, lineno, fmt))
+            if os.path.basename(cache_file) != cache_file or not cache_file:
+                raise BlocklistError("%s:%d: cache filename must be a basename" %
+                                     (path, lineno))
+            rows.append({
+                "format": fmt,
+                "url": url,
+                "cache_file": cache_file,
+                "name": os.path.splitext(cache_file)[0],
+            })
+    if not rows:
+        raise BlocklistError("no sources in " + path)
+    return rows
+
+
+def ensure_cache(src: dict, cache_dir: str, offline: bool, refresh: bool,
+                 insecure: bool):
+    """Use existing cache (offline-first); otherwise fetch URL into cache."""
+    cache_path = os.path.join(cache_dir, src["cache_file"])
+    if os.path.exists(cache_path) and os.path.getsize(cache_path) > 0 and not refresh:
+        return cache_path, "cache"
+    if offline:
+        raise BlocklistError("offline mode and cache missing: " + cache_path)
+    print("[fetch] downloading %s -> %s" % (src["url"], cache_path))
+    data = _http_get(src["url"], insecure)
+    if not data:
+        raise BlocklistError("empty download for " + src["url"])
+    os.makedirs(cache_dir, exist_ok=True)
+    tmp = cache_path + ".part"
+    with open(tmp, "wb") as f:
+        f.write(data)
+    os.replace(tmp, cache_path)
+    print("[fetch] cached %d bytes" % len(data))
+    return cache_path, "fetched"
+
+
+def parse_header_metadata(path: str):
+    version = None
+    declared = None
+    header_license = None
+    with open(path, "r", encoding="utf-8", errors="replace") as f:
+        for i, line in enumerate(f):
+            if i > 120:
+                break
+            s = line.strip()
+            if not (s.startswith("#") or s.startswith("!") or s.startswith(";")):
+                continue
+            body = s.lstrip("#!;").strip()
+            m = re.match(r"^(Version|last updated|Date)\s*:\s*(.+)$", body, re.I)
+            if m:
+                key = m.group(1).lower()
+                if key == "version" and version is None:
+                    version = m.group(2).strip()
+                elif key in ("last updated", "date") and version is None:
+                    # lower priority than an explicit Version line
+                    if version is None:
+                        version = m.group(2).strip()
+            m = re.match(
+                r"^(?:number of (?:unique )?(?:entries|domains)|entries)\s*:\s*([\d,]+)$",
+                body, re.I)
+            if m and declared is None:
+                declared = int(m.group(1).replace(",", ""))
+            m = re.match(r"^License\s*:\s*(\S+)$", body, re.I)
+            if m and header_license is None:
+                header_license = m.group(1).strip()
+    return version, declared, header_license
+
+
+def load_source_domains(path: str, fmt: str):
+    names = set()
+    rejected = 0
+    with open(path, "r", encoding="utf-8", errors="replace") as f:
+        for line in f:
+            s = line.rstrip("\r\n").strip()
+            if not s or s.startswith("#") or s.startswith("!"):
+                continue
+            d = parse_record(line, fmt)
+            if d:
+                names.add(d)
+            else:
+                rejected += 1
+    return names, rejected
+
+
+def sha256_file(path: str) -> str:
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1024 * 1024), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def iso_mtime(path: str) -> str:
+    ts = os.path.getmtime(path)
+    return datetime.datetime.fromtimestamp(
+        ts, datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def load_tiers(path: str):
+    with open(path, "r", encoding="utf-8") as f:
+        cfg = json.load(f)
+    for tier in ("standard", "max"):
+        if tier not in cfg:
+            raise BlocklistError("tiers config missing %r" % tier)
+        c = cfg[tier]
+        for k in ("target", "hard_cap", "region_bytes"):
+            if not isinstance(c.get(k), int):
+                raise BlocklistError("tiers.%s.%s must be an integer" % (tier, k))
+        derived = (c["region_bytes"] - HEADER_SIZE) // 8
+        if c["hard_cap"] != derived:
+            raise BlocklistError("tiers.%s hard_cap %d != (%d-16)//8 = %d" %
+                                 (tier, c["hard_cap"], c["region_bytes"], derived))
+    return cfg
+
+
+def load_must_resolve(path: str):
+    out = []
+    if not os.path.exists(path):
+        raise BlocklistError("must-resolve list missing: " + path)
+    with open(path, "r", encoding="utf-8", errors="replace") as f:
+        for line in f:
+            line = line.split("#", 1)[0].strip()
+            if not line:
+                continue
+            d = validate_domain(line.split()[0])
+            if not d:
+                raise BlocklistError("invalid must-resolve domain: %r" % line)
+            out.append(d)
+    return out
+
+
+def compute_tier(tier: str, cfg: dict, records, allow: set, must_resolve):
+    """Run dedup/prune/allow/cap/must-resolve pipeline over loaded sources.
+
+    records: list of dicts with name, domains, plus provenance fields, in
+    priority order (highest trust first). Returns dict with final set/stats;
+    raises BlocklistError on must-resolve hits or unmeetable caps.
+    """
+    active = list(records)
+    dropped = []
+    warnings = []
+
+    def snapshot(active_rows):
+        raw = sum(len(r["domains"]) for r in active_rows)
+        union = set()
+        for r in active_rows:
+            union |= r["domains"]
+        pruned = prune_redundant(union)
+        kept = {d for d in pruned if not is_excluded(d, allow)}
+        return {
+            "raw": raw,
+            "deduped": len(union),
+            "pruned": len(pruned),
+            "excluded": len(pruned) - len(kept),
+            "final": kept,
+        }
+
+    while True:
+        snap = snapshot(active)
+        n = len(snap["final"])
+        if n > cfg["hard_cap"]:
+            if len(active) <= 1:
+                raise BlocklistError(
+                    "tier %s: %d domains exceeds hard_cap %d even after dropping "
+                    "all lower-priority sources (only %s remains)" %
+                    (tier, n, cfg["hard_cap"], active[0]["cache_file"] if active else "none"))
+            victim = active.pop()
+            dropped.append(victim)
+            print("[cap] tier %s: %d > hard_cap %d; dropped lowest-priority source %s" %
+                  (tier, n, cfg["hard_cap"], victim["cache_file"]))
+            continue
+        break
+
+    if n > cfg["target"]:
+        warnings.append("tier %s final count %d exceeds target %d (hard_cap %d)" %
+                        (tier, n, cfg["target"], cfg["hard_cap"]))
+        print("[warn] " + warnings[-1])
+
+    # Must-resolve assertion runs BEFORE writing the .bin.
+    hits = []
+    for req in must_resolve:
+        labels = req.split(".")
+        for i in range(len(labels)):
+            cand = ".".join(labels[i:])
+            if cand in snap["final"]:
+                offenders = [r["cache_file"] for r in active if cand in r["domains"]]
+                if not offenders:
+                    offenders = ["pruned/allowlisted input"]
+                hits.append((req, cand, offenders))
+    if hits:
+        lines = []
+        for req, cand, offenders in hits:
+            lines.append("must-resolve %s is blocked by %s (source: %s)" %
+                         (req, cand, ", ".join(offenders)))
+        raise BlocklistError("; ".join(lines))
+
+    # Attribute each final domain to the highest-priority source containing it.
+    claimed = set()
+    for r in active:
+        mine = r["domains"] & snap["final"]
+        r["contributed_unique"] = len(mine - claimed)
+        r["status"] = "used"
+        claimed |= mine
+    for r in dropped:
+        r["contributed_unique"] = 0
+        r["status"] = "dropped-cap"
+    if len(claimed) != len(snap["final"]):
+        raise BlocklistError("internal: source attribution mismatch")
+
+    return {
+        "final_domains": snap["final"],
+        "raw": snap["raw"],
+        "deduped": snap["deduped"],
+        "pruned": snap["pruned"],
+        "excluded": snap["excluded"],
+        "final_count": n,
+        "active": active,
+        "dropped": dropped,
+        "warnings": warnings,
+    }
+
+
+def make_esph_bytes_from_hashes(hashes):
+    buf = bytearray()
+    buf += HEADER_MAGIC
+    buf += struct.pack("<I", HEADER_VERSION)
+    buf += struct.pack("<I", len(hashes))
+    buf += struct.pack("<I", 0)
+    for h in hashes:
+        buf += struct.pack("<Q", h)
+    return bytes(buf)
+
+
+def write_tier_bin(path: str, domains: set):
+    hashes = sorted(fnv1a64(d.encode("ascii")) for d in domains)
+    if len(set(hashes)) != len(hashes):
+        raise BlocklistError("FNV-1a 64 hash collision in %d domains" % len(hashes))
+    if len(hashes) != len(domains):
+        raise BlocklistError("internal: hash/domain count mismatch")
+    data = make_esph_bytes_from_hashes(hashes)
+    expected = HEADER_SIZE + len(domains) * 8
+    if len(data) != expected:
+        raise BlocklistError("internal: ESPH size %d != expected %d" %
+                             (len(data), expected))
+    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+    tmp = path + ".part"
+    with open(tmp, "wb") as f:
+        f.write(data)
+    os.replace(tmp, path)
+    return len(data), hashlib.sha256(data).hexdigest()
+
+
+def license_for(cache_file: str, header_license):
+    info = LICENSE_INFO.get(cache_file)
+    if info:
+        return info["license"], info["license_url"], info["copyleft"]
+    # Unknown source: do not assume permissive.
+    return ("UNVERIFIED (no license metadata for %s)" % cache_file,
+            header_license or "", None)
+
+
+def build_tier(args):
+    tiers_path = args.tiers_file or os.path.join(LISTS_DIR, "tiers.json")
+    cfg_all = load_tiers(tiers_path)
+    if args.tier not in cfg_all:
+        raise BlocklistError("unknown tier %r" % args.tier)
+    cfg = cfg_all[args.tier]
+
+    sources_path = args.sources or os.path.join(
+        LISTS_DIR, "sources.%s.txt" % args.tier)
+    sources = load_sources_file(sources_path)
+    allow_path = args.allowlist or os.path.join(LISTS_DIR, "allowlist.txt")
+    must_path = args.must_resolve or os.path.join(LISTS_DIR, "must_resolve.txt")
+    manifest_path = args.manifest or os.path.join(LISTS_DIR, "manifest.json")
+    if args.out:
+        out_path = args.out
+    else:
+        out_path = os.path.join(_REPO_ROOT, "data",
+                                "blocklist-%s.bin" % args.tier)
+
+    allow = load_exclude(allow_path)
+    must = load_must_resolve(must_path)
+
+    cache_dir = args.cache_dir or CACHE_DIR
+    records = []
+    for src in sources:
+        cache_path, mode = ensure_cache(
+            src, cache_dir, args.offline, args.refresh, args.insecure)
+        domains, rejected = load_source_domains(cache_path, src["format"])
+        ver, declared, header_license = parse_header_metadata(cache_path)
+        lic, lic_url, copyleft = license_for(src["cache_file"], header_license)
+        rec = dict(src)
+        rec.update({
+            "domains": domains,
+            "rejected": rejected,
+            "sha256": sha256_file(cache_path),
+            "bytes": os.path.getsize(cache_path),
+            "fetched_at": iso_mtime(cache_path),
+            "version_string_from_header": ver,
+            "declared_entries": declared,
+            "license": lic,
+            "license_url": lic_url,
+            "copyleft": copyleft,
+            "contributed_unique": 0,
+            "status": "used",
+            "cache_mode": mode,
+        })
+        records.append(rec)
+        print("[parse] %-22s %-7s %7d valid %3d rejected  version=%s declared=%s" %
+              (src["cache_file"], mode, len(domains), rejected,
+               ver if ver is not None else "-",
+               declared if declared is not None else "-"))
+
+    result = compute_tier(args.tier, cfg, records, allow, must)
+    final_domains = result["final_domains"]
+
+    bin_bytes, bin_sha = write_tier_bin(out_path, final_domains)
+
+    # Provenance manifest (merge tiers; preserve the other tier's entry).
+    manifest = {"schema": 1, "tiers": {}}
+    if os.path.exists(manifest_path):
+        try:
+            with open(manifest_path, "r", encoding="utf-8") as f:
+                loaded = json.load(f)
+            if isinstance(loaded, dict) and isinstance(loaded.get("tiers"), dict):
+                manifest = loaded
+                manifest.setdefault("schema", 1)
+                manifest.setdefault("tiers", {})
+        except (OSError, ValueError):
+            pass
+
+    def source_entry(r):
+        return {
+            "name": r["name"],
+            "url": r["url"],
+            "cache_file": r["cache_file"],
+            "version_string_from_header": r["version_string_from_header"],
+            "declared_entries": r["declared_entries"],
+            "contributed_unique": r["contributed_unique"],
+            "sha256": r["sha256"],
+            "bytes": r["bytes"],
+            "fetched_at": r["fetched_at"],
+            "license_url": r["license_url"],
+            "license": r["license"],
+            "copyleft": r["copyleft"],
+            "status": r["status"],
+        }
+
+    all_records = list(records)
+    lic_flags = []
+    for r in all_records:
+        if r["copyleft"] is True:
+            lic_flags.append({
+                "cache_file": r["cache_file"],
+                "license": r["license"],
+                "license_url": r["license_url"],
+                "copyleft": True,
+            })
+        elif r["copyleft"] is None:
+            lic_flags.append({
+                "cache_file": r["cache_file"],
+                "license": r["license"],
+                "license_url": r["license_url"],
+                "copyleft": None,
+            })
+
+    try:
+        rel_bin = os.path.relpath(out_path, _REPO_ROOT)
+    except ValueError:
+        rel_bin = out_path
+
+    entry = {
+        "tier": args.tier,
+        "target": cfg["target"],
+        "hard_cap": cfg["hard_cap"],
+        "region_bytes": cfg["region_bytes"],
+        "raw_entries": result["raw"],
+        "deduped": result["deduped"],
+        "pruned": result["pruned"],
+        "excluded": result["excluded"],
+        "final_count": result["final_count"],
+        "count": result["final_count"],
+        "bin": rel_bin,
+        "bin_bytes": bin_bytes,
+        "bytes": bin_bytes,
+        "sha256": bin_sha,
+        "pct_of_hard_cap": round(100.0 * result["final_count"] / cfg["hard_cap"], 2),
+        "sources_used": [r["cache_file"] for r in result["active"]],
+        "dropped_sources": [r["cache_file"] for r in result["dropped"]],
+        "sources": [source_entry(r) for r in all_records],
+        "license_flags": lic_flags,
+        "warnings": result["warnings"],
+    }
+    manifest["tiers"][args.tier] = entry
+    os.makedirs(os.path.dirname(os.path.abspath(manifest_path)), exist_ok=True)
+    with open(manifest_path, "w", encoding="utf-8") as f:
+        json.dump(manifest, f, indent=2, sort_keys=False)
+        f.write("\n")
+
+    # Report table.
+    pct = 100.0 * result["final_count"] / cfg["hard_cap"]
+    used = ",".join(r["name"] for r in result["active"])
+    dropped = ",".join(r["name"] for r in result["dropped"]) or "-"
+    print("\n[tier table]")
+    print("tier     | sources used                          | raw    | deduped | pruned | excluded | final  | bytes   | % of cap | dropped sources")
+    print("%-8s | %-37s | %6d | %7d | %6d | %8d | %6d | %7d | %7.1f%% | %s" %
+          (args.tier, used, result["raw"], result["deduped"], result["pruned"],
+           result["excluded"], result["final_count"], bin_bytes, pct, dropped))
+    expected = HEADER_SIZE + result["final_count"] * 8
+    print("ESPH check: bytes=%d == 16 + %d*8 = %d -> %s" %
+          (bin_bytes, result["final_count"], expected,
+           "OK" if bin_bytes == expected else "MISMATCH"))
+    print("wrote %s  sha256=%s" % (rel_bin, bin_sha))
+
+    print("\n[source provenance]")
+    for r in all_records:
+        print("  %-22s contributed=%7d  bytes=%8d  sha256=%s  [%s] license=%s%s" %
+              (r["cache_file"], r["contributed_unique"], r["bytes"],
+               r["sha256"], r["status"], r["license"],
+               "  ** COPYLEFT **" if r["copyleft"] else ""))
+        if r["license_url"]:
+            print("    license_url: %s" % r["license_url"])
+        print("    version: %s  declared: %s  fetched_at: %s" %
+              (r["version_string_from_header"], r["declared_entries"],
+               r["fetched_at"]))
+
+    if lic_flags:
+        print("\n[license flags]")
+        for f in lic_flags:
+            if f["copyleft"] is True:
+                print("  FLAG: %s is %s (COPYLEFT) — approval required before "
+                      "shipping in a public release asset (%s)" %
+                      (f["cache_file"], f["license"], f["license_url"]))
+            else:
+                print("  FLAG: %s license unverified (%s)" %
+                      (f["cache_file"], f["license"]))
+
+    if result["warnings"]:
+        for w in result["warnings"]:
+            print("[warn] " + w)
+    return 0
+
+
+def run_legacy(args):
     if args.fetch:
         path = fetch(DEFAULT_URL, args.refresh, args.insecure)
     elif args.input:
         path = args.input
     else:
-        # Default: try cache, else fetch.
         if os.path.exists(CACHE_PATH):
             path = CACHE_PATH
             print("[fetch] using cached", path)
         else:
-            path = fetch(DEFAULT_URL, False)
+            path = fetch(DEFAULT_URL, False, args.insecure)
 
-    names = load_domains(path)
+    names = set()
+    with open(path, "r", encoding="utf-8", errors="replace") as f:
+        for line in f:
+            d = parse_domain(line)
+            if d:
+                names.add(d)
     total_names = len(names)
     excl = load_exclude(args.exclude) if args.exclude else set()
     if excl:
@@ -196,20 +743,16 @@ def main() -> int:
         names = kept
 
     hashes = sorted({fnv1a64(n.encode("ascii")) for n in names})
-    count = len(hashes)
-    if count > CAPACITY:
-        print("[warn] %d domains exceeds capacity %d; truncating" % (count, CAPACITY))
+    if len(hashes) > CAPACITY:
+        print("[warn] %d domains exceeds capacity %d; truncating" % (len(hashes), CAPACITY))
         hashes = hashes[:CAPACITY]
-        count = CAPACITY
+    data = make_esph_bytes_from_hashes(hashes)
+    tmp = args.out + ".part"
+    with open(tmp, "wb") as f:
+        f.write(data)
+    os.replace(tmp, args.out)
 
-    with open(args.out, "wb") as f:
-        f.write(HEADER_MAGIC)
-        f.write(struct.pack("<I", HEADER_VERSION))
-        f.write(struct.pack("<I", count))
-        f.write(struct.pack("<I", 0))
-        for h in hashes:
-            f.write(struct.pack("<Q", h))
-
+    count = len(hashes)
     expected = HEADER_SIZE + count * 8
     actual = os.path.getsize(args.out)
     print("input domains (deduped): %d" % len(names))
@@ -219,6 +762,45 @@ def main() -> int:
           (actual, expected, "OK" if actual == expected else "MISMATCH"))
     print('anchor FNV1a64("") = 0x%016x' % fnv1a64(b""))
     return 0 if actual == expected else 1
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--tier", choices=("standard", "max"),
+                    help="tiered pipeline mode")
+    ap.add_argument("--sources", help="sources config file (tier mode)")
+    ap.add_argument("--prefer-cache", action="store_true",
+                    help="use existing lists/cache entries (offline-first; default)")
+    ap.add_argument("--offline", action="store_true",
+                    help="never fetch; fail if a cached source is missing")
+    ap.add_argument("--tiers-file", help="tiers JSON (default lists/tiers.json)")
+    ap.add_argument("--allowlist", help="allowlist file (default lists/allowlist.txt)")
+    ap.add_argument("--must-resolve",
+                    help="must-resolve file (default lists/must_resolve.txt)")
+    ap.add_argument("--manifest", help="manifest path (default lists/manifest.json)")
+    ap.add_argument("--cache-dir", help="cache directory (default lists/cache)")
+    # Legacy single-file options (preserved)
+    ap.add_argument("--input", help="hosts/plain file to parse (legacy mode)")
+    ap.add_argument("--fetch", action="store_true",
+                    help="download default list (StevenBlack, legacy mode)")
+    ap.add_argument("--refresh", action="store_true",
+                    help="force re-download even if cached")
+    ap.add_argument("--insecure", action="store_true",
+                    help="skip TLS verification when downloading")
+    ap.add_argument("--exclude",
+                    help="legacy comma-free exclusion file (suffix-matched, e.g. tools/canaries.txt)")
+    ap.add_argument("--out", help="output .bin path")
+    args = ap.parse_args()
+
+    try:
+        if args.tier:
+            return build_tier(args)
+        if args.out is None:
+            args.out = "blocklist.bin"
+        return run_legacy(args)
+    except BlocklistError as e:
+        print("FAIL: " + str(e), file=sys.stderr)
+        return 1
 
 
 if __name__ == "__main__":

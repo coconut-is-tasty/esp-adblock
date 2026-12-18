@@ -1,0 +1,16 @@
+# Standard tier source list (priority order, highest trust first).
+# Format: <type> <url> <cache_file>
+# Cache lives at lists/cache/<cache_file> (git-ignored, never delete).
+#
+# Upstream migrations verified 2026-12-18 (same bare-domain format, current counts):
+#   Hagezi moved domains/multi.txt -> wildcard/multi-onlydomains.txt (177,837 entries).
+#   OISD moved small.oisd.nl/domains -> sjhgvr/oisd domainswild2_small.txt (69,234 entries).
+#
+# URLhaus hostfile disabled 2026-12-18: its legacy endpoint
+# https://urlhaus.abuse.ch/downloads/hostfile/ now returns HTTP 410 Gone;
+# since 2026-10-21 abuse.ch file exports require an Auth-Key
+# (https://urlhaus.abuse.ch/api/). Re-enable only with an authorized fetch/cache.
+hosts    https://pgl.yoyo.org/adservers/serverlist.php?hostformat=hosts&showintro=0&mimetype=plaintext    peterlowe.txt
+hosts    https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts                                 stevenblack.txt
+domains  https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/multi-onlydomains.txt     hagezi_multi.txt
+domains  https://raw.githubusercontent.com/sjhgvr/oisd/main/domainswild2_small.txt                        oisd_small.txt

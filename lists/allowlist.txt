@@ -1,0 +1,11 @@
+# allowlist.txt - domains never blocked (suffix-matched).
+# Seeded from tools/canaries.txt (first-party adblock-wall detector hosts).
+#
+# Suffix-matched: listing example.com allows example.com and all its subdomains.
+# Applied AFTER redundant-subdomain pruning; must-resolve assertions still apply.
+
+# Commonly seen adblock-detection / anti-adblock canary hosts
+blockadblock.com
+detectadblock.com
+fundingchoicesmessages.google.com
+adblockdetect.2ad.com

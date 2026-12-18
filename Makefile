@@ -15,6 +15,7 @@ $(BIN): $(SRC) $(TST) src/hash.h src/dns_parser.h src/blocklist_lookup.h
 
 test: $(BIN)
 	./$(BIN)
+	python3 tests/test_blocklist_pipeline.py
 
 clean:
 	rm -rf build

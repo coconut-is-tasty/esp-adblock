@@ -1,0 +1,346 @@
+#!/usr/bin/env python3
+"""Host tests for the M8 tiered blocklist pipeline (stdlib only, offline)."""
+import contextlib
+import hashlib
+import io
+import json
+import os
+import struct
+import sys
+import tempfile
+import unittest
+
+REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(REPO_ROOT, "tools"))
+import make_blocklist as mb  # noqa: E402
+
+
+class NormalizeTests(unittest.TestCase):
+    def test_trailing_dot_and_case(self):
+        self.assertEqual(mb.validate_domain("Example.COM."), "example.com")
+        self.assertEqual(mb.validate_domain("  Ads.Example.COM.  "), "ads.example.com")
+
+    def test_idn_punycode_allowed_unicode_rejected(self):
+        self.assertEqual(mb.validate_domain("xn--bcher-kva.example"),
+                         "xn--bcher-kva.example")
+        self.assertEqual(mb.validate_domain("XN--BCHER-KVA.EXAMPLE."),
+                         "xn--bcher-kva.example")
+        self.assertEqual(mb.validate_domain("xn--90a3ac.xn--p1ai"),
+                         "xn--90a3ac.xn--p1ai")
+        self.assertIsNone(mb.validate_domain("bücher.example"))
+        self.assertIsNone(mb.validate_domain("例え.jp"))
+
+    def test_charset_and_structure_rejections(self):
+        bad = [
+            "",
+            "localhost",
+            "local",
+            "broadcasthost",
+            "localhost.localdomain",
+            "1.2.3.4",
+            "2001:db8::1",
+            "example",              # no dot
+            ".example.com",         # empty label
+            "example..com",         # empty label
+            "a b.com",              # space
+            "https://example.com",  # scheme/path
+            "example.com/path",     # URL path
+            "example.com:8080",     # colon
+            "*.example.com",        # wildcard
+            "|example.com",
+            "||example.com^",
+            "example.com$third-party",
+            "user@example.com",
+            "a" * 64 + ".com",      # label > 63
+            ".".join(["a" * 60, "b" * 60, "c" * 60, "d" * 60, "e" * 20]),
+        ]
+        for raw in bad:
+            with self.subTest(raw=raw):
+                self.assertIsNone(mb.validate_domain(raw))
+
+    def test_hosts_domain_records_and_comment_skips(self):
+        self.assertEqual(mb.parse_record("0.0.0.0 Ads.Example.com # x", "hosts"), None)
+        self.assertEqual(mb.parse_record("0.0.0.0 Ads.Example.com", "hosts"),
+                         "ads.example.com")
+        self.assertEqual(mb.parse_record("127.0.0.1 tracker.example.", "hosts"),
+                         "tracker.example")
+        self.assertEqual(mb.parse_record("0.0.0.0 localhost", "hosts"), None)
+        self.assertIsNone(mb.parse_record("# 0.0.0.0 ads.example.com", "hosts"))
+        self.assertIsNone(mb.parse_record("! adblock comment", "domains"))
+        self.assertEqual(mb.parse_record("  tracker.example.  ", "domains"),
+                         "tracker.example")
+        self.assertIsNone(mb.parse_record("*.tracker.example", "domains"))
+        self.assertIsNone(mb.parse_record("||tracker.example^", "domains"))
+        self.assertIsNone(mb.parse_record("0.0.0.0 tracker.example", "domains"))
+        # Real-world host beginning with "localhost." is not a local-only name.
+        self.assertEqual(mb.validate_domain("localhost.sensic.net"),
+                         "localhost.sensic.net")
+
+    def test_hosts_comments_and_local_names_are_skipped(self):
+        self.assertIsNone(mb.validate_domain("localhost"))
+        self.assertIsNone(mb.validate_domain("local"))
+        self.assertIsNone(mb.validate_domain("broadcasthost"))
+        self.assertIsNone(mb.validate_domain("localhost.localdomain"))
+        self.assertIsNone(mb.validate_domain("127.0.0.1"))
+
+
+class PruneAndAllowTests(unittest.TestCase):
+    def test_prune_parent_present(self):
+        self.assertEqual(mb.prune_redundant({"example.com", "ads.example.com"}),
+                         {"example.com"})
+
+    def test_prune_parent_absent_kept(self):
+        self.assertEqual(mb.prune_redundant({"ads.example.com"}),
+                         {"ads.example.com"})
+
+    def test_prune_multi_level(self):
+        self.assertEqual(
+            mb.prune_redundant({"example.com", "b.example.com",
+                                "a.b.example.com"}),
+            {"example.com"})
+        self.assertEqual(
+            mb.prune_redundant({"b.example.com", "a.b.example.com"}),
+            {"b.example.com"})
+        self.assertEqual(
+            mb.prune_redundant({"a.b.c.example.com"}),
+            {"a.b.c.example.com"})
+        # No invented parents: only descendants are present.
+        self.assertEqual(
+            mb.prune_redundant({"a.b.example.com", "c.d.example.com"}),
+            {"a.b.example.com", "c.d.example.com"})
+
+    def test_allowlist_suffix(self):
+        allow = {"example.com", "blockadblock.com"}
+        self.assertTrue(mb.is_excluded("example.com", allow))
+        self.assertTrue(mb.is_excluded("ads.example.com", allow))
+        self.assertTrue(mb.is_excluded("a.b.example.com", allow))
+        self.assertFalse(mb.is_excluded("notexample.com", allow))
+        self.assertFalse(mb.is_excluded("example.com.evil.test", allow))
+        self.assertEqual(
+            {d for d in {"example.com", "ads.example.com", "allowed.test"}
+             if not mb.is_excluded(d, allow)},
+            {"allowed.test"})
+        self.assertFalse(mb.is_excluded("example.com", {"com"}))
+
+
+class CapAndMustResolveTests(unittest.TestCase):
+    def _rec(self, name, domains):
+        return {
+            "name": name,
+            "url": "https://example.invalid/" + name,
+            "cache_file": name + ".txt",
+            "domains": set(domains),
+        }
+
+    def _cfg(self, target, hard_cap):
+        return {"target": target, "hard_cap": hard_cap,
+                "region_bytes": 16 + hard_cap * 8}
+
+    def test_cap_overflow_drops_whole_lowest_priority_sources(self):
+        recs = [
+            self._rec("top", ["a.com", "b.com"]),
+            self._rec("mid", ["c.com", "d.com"]),
+            self._rec("low", ["e.com", "f.com"]),
+        ]
+        # 6 final > cap 3: drop low (4 remain) > 3: drop mid (2 remain).
+        res = mb.compute_tier("t", self._cfg(2, 3), recs, set(), [])
+        self.assertEqual(res["final_domains"], {"a.com", "b.com"})
+        self.assertEqual(res["final_count"], 2)
+        self.assertEqual([r["cache_file"] for r in res["active"]], ["top.txt"])
+        self.assertEqual([r["cache_file"] for r in res["dropped"]],
+                         ["low.txt", "mid.txt"])
+        # Snapshot metrics describe the remaining active sources.
+        self.assertEqual(res["raw"], 2)
+        self.assertEqual(res["deduped"], 2)
+        self.assertEqual(res["pruned"], 2)
+        self.assertEqual(res["excluded"], 0)
+        self.assertEqual([r["contributed_unique"] for r in res["active"]], [2])
+        self.assertEqual([r["contributed_unique"] for r in res["dropped"]],
+                         [0, 0])
+        self.assertEqual([r["status"] for r in res["dropped"]],
+                         ["dropped-cap", "dropped-cap"])
+        self.assertEqual(res["warnings"], [])
+
+    def test_cap_drop_keeps_overlapping_higher_priority_domains(self):
+        recs = [
+            self._rec("top", ["a.com", "shared.com"]),
+            self._rec("low", ["shared.com", "b.com", "c.com"]),
+        ]
+        res = mb.compute_tier("t", self._cfg(3, 2), recs, set(), [])
+        self.assertEqual(res["final_domains"], {"a.com", "shared.com"})
+        self.assertEqual([r["cache_file"] for r in res["dropped"]], ["low.txt"])
+
+    def test_cap_fails_loudly_when_only_top_source_overflows(self):
+        recs = [self._rec("top", ["a.com", "b.com", "c.com"])]
+        with self.assertRaises(mb.BlocklistError) as cm:
+            mb.compute_tier("t", self._cfg(1, 2), recs, set(), [])
+        self.assertIn("hard_cap 2", str(cm.exception))
+        self.assertIn("top.txt", str(cm.exception))
+
+    def test_target_warning_above_target(self):
+        recs = [self._rec("top", ["a.com", "b.com"])]
+        res = mb.compute_tier("t", self._cfg(1, 10), recs, set(), [])
+        self.assertEqual(len(res["warnings"]), 1)
+        self.assertIn("exceeds target 1", res["warnings"][0])
+
+    def test_must_resolve_failure_path_names_domain_and_source(self):
+        recs = [
+            self._rec("safe", ["ads.example"]),
+            self._rec("offender", ["apple.com", "push.apple.com"]),
+        ]
+        # Parent suffix apple.com in final set must fail request push.apple.com.
+        with self.assertRaises(mb.BlocklistError) as cm:
+            mb.compute_tier("t", self._cfg(100, 100), recs, set(),
+                            ["push.apple.com"])
+        msg = str(cm.exception)
+        self.assertIn("push.apple.com", msg)
+        self.assertIn("apple.com", msg)
+        self.assertIn("offender.txt", msg)
+
+    def test_must_resolve_exact_and_parent_checks(self):
+        recs = [self._rec("src", ["example.com", "sub.example.com"])]
+        with self.assertRaises(mb.BlocklistError):
+            mb.compute_tier("t", self._cfg(100, 100), recs, set(), ["example.com"])
+        # Allowlisting the canary/allowed domain lets it resolve.
+        res = mb.compute_tier("t", self._cfg(100, 100), recs,
+                              {"example.com"}, ["example.com"])
+        self.assertEqual(res["final_domains"], set())
+
+    def test_build_tier_must_resolve_fails_before_writing_bin(self):
+        with tempfile.TemporaryDirectory() as td:
+            cache = os.path.join(td, "cache")
+            os.makedirs(cache)
+            with open(os.path.join(cache, "s.txt"), "w", encoding="utf-8") as f:
+                f.write("0.0.0.0 apple.com\n0.0.0.0 ads.example.com\n")
+            sources = os.path.join(td, "sources.txt")
+            with open(sources, "w", encoding="utf-8") as f:
+                f.write("hosts https://example.invalid/s s.txt\n")
+            allow = os.path.join(td, "allow.txt")
+            open(allow, "w").close()
+            must = os.path.join(td, "must.txt")
+            with open(must, "w", encoding="utf-8") as f:
+                f.write("push.apple.com\n")
+            tiers = os.path.join(td, "tiers.json")
+            with open(tiers, "w", encoding="utf-8") as f:
+                json.dump({"standard": {"target": 100, "hard_cap": 100,
+                                        "region_bytes": 16 + 800},
+                           "max": {"target": 100, "hard_cap": 100,
+                                   "region_bytes": 16 + 800}}, f)
+            out = os.path.join(td, "out.bin")
+            manifest = os.path.join(td, "manifest.json")
+            args = type("Args", (), {
+                "tier": "standard", "sources": sources,
+                "tiers_file": tiers, "allowlist": allow,
+                "must_resolve": must, "manifest": manifest,
+                "out": out, "cache_dir": cache, "offline": True,
+                "refresh": False, "insecure": False,
+            })()
+            with self.assertRaises(mb.BlocklistError) as cm:
+                with contextlib.redirect_stdout(io.StringIO()):
+                    mb.build_tier(args)
+            self.assertIn("push.apple.com", str(cm.exception))
+            self.assertFalse(os.path.exists(out))
+            self.assertFalse(os.path.exists(manifest))
+
+
+class HeaderRoundTripTests(unittest.TestCase):
+    def test_esph_header_and_sorted_hash_round_trip(self):
+        domains = {"ads.example.com", "tracker.example", "xn--bcher-kva.example"}
+        hashes = sorted(mb.fnv1a64(d.encode("ascii")) for d in domains)
+        data = mb.make_esph_bytes_from_hashes(hashes)
+        self.assertEqual(len(data), 16 + 8 * len(hashes))
+        magic, version, count, reserved = struct.unpack_from("<4sIII", data, 0)
+        self.assertEqual(magic, b"ESPH")
+        self.assertEqual(version, 1)
+        self.assertEqual(count, len(hashes))
+        self.assertEqual(reserved, 0)
+        got = list(struct.unpack_from("<%dQ" % count, data, 16))
+        self.assertEqual(got, hashes)
+        self.assertEqual(got, sorted(got))
+
+    def test_write_tier_bin_round_trip_and_sha(self):
+        domains = {"a.example", "b.example", "c.example"}
+        with tempfile.TemporaryDirectory() as td:
+            path = os.path.join(td, "blocklist.bin")
+            nbytes, digest = mb.write_tier_bin(path, domains)
+            with open(path, "rb") as f:
+                data = f.read()
+            self.assertEqual(nbytes, len(data))
+            self.assertEqual(len(data), 16 + 8 * len(domains))
+            self.assertEqual(digest, hashlib.sha256(data).hexdigest())
+            magic, version, count, reserved = struct.unpack_from("<4sIII", data, 0)
+            self.assertEqual((magic, version, count, reserved),
+                             (b"ESPH", 1, len(domains), 0))
+            hashes = struct.unpack_from("<%dQ" % count, data, 16)
+            self.assertEqual(list(hashes),
+                             sorted(mb.fnv1a64(d.encode("ascii"))
+                                    for d in domains))
+
+    def test_build_tier_end_to_end_manifest_provenance(self):
+        with tempfile.TemporaryDirectory() as td:
+            cache = os.path.join(td, "cache")
+            os.makedirs(cache)
+            with open(os.path.join(cache, "one.txt"), "w",
+                      encoding="utf-8") as f:
+                f.write("# Version: test-1\n# Entries: 2\n"
+                        "0.0.0.0 parent.example\n0.0.0.0 child.parent.example\n")
+            with open(os.path.join(cache, "two.txt"), "w",
+                      encoding="utf-8") as f:
+                f.write("# Version: test-2\n# Entries: 1\nbare.example\n")
+            sources = os.path.join(td, "sources.txt")
+            with open(sources, "w", encoding="utf-8") as f:
+                f.write("hosts https://example.invalid/one one.txt\n"
+                        "domains https://example.invalid/two two.txt\n")
+            allow = os.path.join(td, "allow.txt")
+            open(allow, "w").close()
+            must = os.path.join(td, "must.txt")
+            with open(must, "w", encoding="utf-8") as f:
+                f.write("unrelated.example\n")
+            tiers = os.path.join(td, "tiers.json")
+            with open(tiers, "w", encoding="utf-8") as f:
+                json.dump({"standard": {"target": 10, "hard_cap": 10,
+                                        "region_bytes": 16 + 80},
+                           "max": {"target": 10, "hard_cap": 10,
+                                   "region_bytes": 16 + 80}}, f)
+            out = os.path.join(td, "out.bin")
+            manifest = os.path.join(td, "manifest.json")
+            args = type("Args", (), {
+                "tier": "standard", "sources": sources,
+                "tiers_file": tiers, "allowlist": allow,
+                "must_resolve": must, "manifest": manifest,
+                "out": out, "cache_dir": cache, "offline": True,
+                "refresh": False, "insecure": False,
+            })()
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(mb.build_tier(args), 0)
+            with open(out, "rb") as f:
+                data = f.read()
+            self.assertEqual(len(data), 16 + 8 * 2)
+            with open(manifest, "r", encoding="utf-8") as f:
+                m = json.load(f)
+            t = m["tiers"]["standard"]
+            self.assertEqual(t["final_count"], 2)
+            self.assertEqual(t["bin_bytes"], len(data))
+            self.assertEqual(t["sha256"], hashlib.sha256(data).hexdigest())
+            self.assertEqual(t["raw_entries"], 3)
+            self.assertEqual(t["deduped"], 3)
+            self.assertEqual(t["pruned"], 2)
+            self.assertEqual(t["excluded"], 0)
+            self.assertEqual(t["sources_used"], ["one.txt", "two.txt"])
+            self.assertEqual(t["dropped_sources"], [])
+            one, two = t["sources"]
+            self.assertEqual(one["name"], "one")
+            self.assertEqual(one["url"], "https://example.invalid/one")
+            self.assertEqual(one["cache_file"], "one.txt")
+            self.assertEqual(one["version_string_from_header"], "test-1")
+            self.assertEqual(one["declared_entries"], 2)
+            self.assertEqual(one["contributed_unique"], 1)
+            self.assertEqual(one["sha256"], mb.sha256_file(
+                os.path.join(cache, "one.txt")))
+            self.assertTrue(one["fetched_at"].endswith("Z"))
+            self.assertIn("license_url", one)
+            self.assertEqual(two["contributed_unique"], 1)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
