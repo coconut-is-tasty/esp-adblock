@@ -271,8 +271,12 @@ curl http://<ip>:8080/reset-wifi      # clear Wi-Fi creds + reboot to setup AP
 
 `GET /stats` returns JSON: `queries, blocked, forwarded, forwarded_ok, cached,
 errors, blocklist, heap_free, psram_free, psram_total, uptime_ms`.
-`POST /upload` validates the image (magic, exact length, capacity, ascending
-order) **before** any flash write.
+`POST /upload` validates the 16-byte ESPH header (magic, version, count/length,
+capacity against this board's `blocks` region) **before** erasing flash, then streams
+the body in 4 KB chunks through a flat few-KB buffer while holding the lookup mutex
+(DNS answers pause roughly 10–30 s during a swap). Standard fits all six boards; max
+(2.83 MB) fits 8 MB boards only and is rejected with HTTP `413` naming the limit on
+4 MB boards.
 
 ### Load / soak test (stdlib only)
 

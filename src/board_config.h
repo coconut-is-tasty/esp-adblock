@@ -43,6 +43,7 @@ typedef struct {
     int8_t led_pin;         /* onboard LED GPIO, -1 if none */
     uint32_t bootloader_offset; /* flash offset of the bootloader (0x2000/0x1000/0x0) */
     uint8_t cores;          /* MCU core count */
+    uint32_t blocks_bytes;  /* "blocks" data partition size (see partitions/ CSVs) */
 } board_spec;
 
 /* Compile-time default board (overridden by -DESPBOARD_ID). */
@@ -67,6 +68,11 @@ bool board_usb_native(void);
 
 /* True if this board has the OLED display compiled in. */
 bool board_oled_present(void);
+
+/* Size of this board's "blocks" partition in bytes. The runtime code prefers
+ * the size reported by esp_partition_find_first() and uses this only as the
+ * compile-time fallback, but the value must match the partition CSVs. */
+uint32_t board_blocks_bytes(void);
 
 /* The number of DNS cache entries to use given the ACTUAL detected PSRAM size:
  *   psram_bytes > 0  -> 512 (PSRAM-backed)

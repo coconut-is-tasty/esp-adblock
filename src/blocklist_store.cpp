@@ -1,10 +1,12 @@
 /* blocklist_store.c - Device glue: mmap the "blocks" partition, serialized lookup. */
 #include "blocklist_store.h"
 #include "blocklist_lookup.h"
+#include "board_config.h"
 #include "flash_upload.h"
 
 #include <Arduino.h>
 #include <esp_partition.h>
+#include <esp_task_wdt.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/semphr.h>
 #include <string.h>
@@ -21,10 +23,55 @@ static size_t s_emu_count = 0;
 
 static SemaphoreHandle_t s_lock = NULL;
 
+/* Streaming upload state (M8c): one 4 KB staging buffer, independent of list
+ * size. The lookup mutex is held from begin() to finish()/abort(). */
+static fu_stream s_up;
+static bool s_up_active = false;
+static uint32_t s_up_expected = 0;
+static uint32_t s_up_content_len = 0;
+static const uint32_t kEraseChunk = 16u * FU_SECTOR; /* 64 KB per WDT feed */
+
 static void ensure_lock(void) {
     if (!s_lock) {
         s_lock = xSemaphoreCreateMutex();
     }
+}
+
+/* Caller MUST hold s_lock. Drops the mapping and lookup pointers. */
+static void unmap_locked(void) {
+    if (s_mmap_base) {
+        esp_partition_munmap(s_mmap_handle);
+        s_mmap_base = NULL;
+        s_mmap_handle = 0;
+    }
+    s_table = NULL;
+    s_count = 0;
+}
+
+/* Remap the partition from scratch (caller MUST hold s_lock). */
+static int remap_locked(void) {
+    unmap_locked();
+    if (!s_part) return -1;
+    const void *ptr = NULL;
+    esp_err_t err = esp_partition_mmap(s_part, 0, s_part->size,
+                                       ESP_PARTITION_MMAP_DATA, &ptr, &s_mmap_handle);
+    if (err != ESP_OK || !ptr) {
+        s_mmap_base = NULL;
+        s_table = NULL;
+        s_count = 0;
+        s_mmap_handle = 0;
+        return -1;
+    }
+    s_mmap_base = (const uint8_t *)ptr;
+    bl_info info;
+    uint32_t count = blocklist_validate(s_mmap_base, s_part->size, &info);
+    if (count == 0) {
+        unmap_locked();
+        return -1;
+    }
+    s_table = (const uint64_t *)(s_mmap_base + BL_HEADER_SIZE);
+    s_count = count;
+    return 0;
 }
 
 int blocklist_store_init(void) {
@@ -38,25 +85,14 @@ int blocklist_store_init(void) {
         return 0;
     }
 
-    const void *ptr = NULL;
-    esp_err_t err = esp_partition_mmap(s_part, 0, s_part->size,
-                                       ESP_PARTITION_MMAP_DATA, &ptr, &s_mmap_handle);
-    if (err != ESP_OK || !ptr) {
-        Serial.printf("[blocklist] mmap failed: %d\n", (int)err);
-        return 0;
-    }
-    s_mmap_base = (const uint8_t *)ptr;
-
-    bl_info info;
-    uint32_t count = blocklist_validate(s_mmap_base, s_part->size, &info);
-    if (count == 0) {
+    if (remap_locked() != 0) {
         Serial.println("[blocklist] partition mapped but header invalid/empty; using fallback");
         /* Leave s_table NULL, s_count 0 -> callers fall back. */
         return 0;
     }
 
-    s_table = (const uint64_t *)(s_mmap_base + BL_HEADER_SIZE);
-    s_count = count;
+    bl_info info;
+    blocklist_validate(s_mmap_base, s_part->size, &info);
     Serial.printf("[blocklist] mapped %u hashes (version %u) from 'blocks' @ %p\n",
                   (unsigned)s_count, (unsigned)info.version, (void *)s_mmap_base);
     return 1;
@@ -64,6 +100,11 @@ int blocklist_store_init(void) {
 
 uint32_t blocklist_store_count(void) {
     return s_count ? s_count : (uint32_t)s_emu_count;
+}
+
+uint32_t blocklist_store_capacity(void) {
+    if (s_part) return s_part->size;
+    return board_blocks_bytes();
 }
 
 void blocklist_store_set_emulated(const uint64_t *sorted_hashes, size_t count) {
@@ -87,70 +128,142 @@ int blocklist_store_lookup_suffix(const char *norm_name) {
     return hit;
 }
 
-/* Remap the partition from scratch (caller MUST hold s_lock). */
-static int remap_locked(void) {
-    const void *ptr = NULL;
-    esp_err_t err = esp_partition_mmap(s_part, 0, s_part->size,
-                                       ESP_PARTITION_MMAP_DATA, &ptr, &s_mmap_handle);
-    if (err != ESP_OK || !ptr) { s_mmap_base = NULL; s_table = NULL; s_count = 0; return -1; }
-    s_mmap_base = (const uint8_t *)ptr;
-    bl_info info;
-    uint32_t count = blocklist_validate(s_mmap_base, s_part->size, &info);
-    if (count == 0) { s_table = NULL; s_count = 0; return -1; }
-    s_table = (const uint64_t *)(s_mmap_base + BL_HEADER_SIZE);
-    s_count = count;
+/* Flush full 4 KB chunks (or the final tail) from s_up.buf to flash. Caller
+ * MUST hold s_lock. */
+static int up_flush_locked(int final) {
+    while (fu_stream_ready(&s_up, final)) {
+        size_t n = fu_stream_write_len(&s_up, final);
+        if (n == 0) break;
+        esp_err_t err = esp_partition_write(s_part, s_up.written, s_up.buf, n);
+        if (err != ESP_OK) {
+            Serial.printf("[blocklist] stream write failed @%u: %d\n",
+                          (unsigned)s_up.written, (int)err);
+            return -1;
+        }
+        fu_stream_commit(&s_up, n);
+        esp_task_wdt_reset();
+        yield();
+        if (!final) break; /* one 4 KB chunk per call */
+    }
     return 0;
 }
 
-int blocklist_store_update(const uint8_t *img, size_t len) {
+int blocklist_store_upload_begin(uint32_t content_len, uint32_t expected_count,
+                                 uint32_t *erase_bytes) {
     ensure_lock();
     if (!s_part) return -3;
-    if (!img || len == 0) return -1;
+    if (s_up_active) return -4;
+    if (content_len < FU_HEADER_SIZE || content_len > s_part->size) return -1;
+    uint64_t total = (uint64_t)FU_HEADER_SIZE + (uint64_t)expected_count * FU_HASH_SIZE;
+    if (expected_count == 0 || total != content_len) return -2;
 
-    fu_plan plan;
-    if (flash_upload_plan(img, len, s_part->size, &plan) != FU_OK) return -2;
+    uint32_t erase = flash_upload_erase_bytes(content_len);
+    if (erase == 0 || erase > s_part->size) return -1;
 
     if (s_lock) xSemaphoreTake(s_lock, portMAX_DELAY);
 
     /* 1) Unmap so no lookup can see a half-written region. */
-    if (s_mmap_base) {
-        esp_partition_munmap(s_mmap_handle);
-        s_mmap_base = NULL;
-        s_table = NULL;
-        s_count = 0;
-    }
+    unmap_locked();
 
-    /* 2) Erase sector-aligned region. */
-    esp_err_t err = esp_partition_erase_range(s_part, 0, plan.erase_bytes);
+    /* 2) Erase only ceil(content_len / 4096) sectors, in watchdog-safe chunks. */
+    esp_err_t err = ESP_OK;
+    for (uint32_t off = 0; off < erase; off += kEraseChunk) {
+        uint32_t n = erase - off;
+        if (n > kEraseChunk) n = kEraseChunk;
+        err = esp_partition_erase_range(s_part, off, n);
+        if (err != ESP_OK) break;
+        esp_task_wdt_reset();
+        yield();
+    }
     if (err != ESP_OK) {
-        Serial.printf("[blocklist] erase failed: %d\n", (int)err);
-        remap_locked(); /* restore whatever was there */
+        Serial.printf("[blocklist] upload erase failed @%u: %d\n", (unsigned)erase, (int)err);
+        remap_locked();
         if (s_lock) xSemaphoreGive(s_lock);
-        return -4;
+        return -5;
     }
 
-    /* 3) Write in chunks (esp_partition_write handles alignment). */
-    const size_t chunk = 4096;
-    for (size_t off = 0; off < len; off += chunk) {
-        size_t n = (len - off < chunk) ? (len - off) : chunk;
-        err = esp_partition_write(s_part, off, img + off, n);
-        if (err != ESP_OK) {
-            Serial.printf("[blocklist] write failed @%u: %d\n", (unsigned)off, (int)err);
-            remap_locked();
-            if (s_lock) xSemaphoreGive(s_lock);
-            return -5;
+    fu_stream_init(&s_up, content_len);
+    s_up_expected = expected_count;
+    s_up_content_len = content_len;
+    s_up_active = true;
+    if (erase_bytes) *erase_bytes = erase;
+    Serial.printf("[blocklist] upload begin: %u B, erase %u B (%u sectors), expect %u hashes\n",
+                  (unsigned)content_len, (unsigned)erase,
+                  (unsigned)(erase / FU_SECTOR), (unsigned)expected_count);
+    return 0;
+}
+
+int blocklist_store_upload_write(const uint8_t *data, size_t len) {
+    if (!s_up_active || !s_part) return -1;
+    if (!data && len) return -1;
+    size_t off = 0;
+    while (off < len) {
+        size_t n = fu_stream_append(&s_up, data + off, len - off);
+        if (n == 0) return -2; /* more bytes than Content-Length */
+        off += n;
+        if (fu_stream_ready(&s_up, 0)) {
+            if (up_flush_locked(0) != 0) return -6;
         }
     }
+    return 0;
+}
 
-    /* 4) Re-map and re-validate. */
-    int r = remap_locked();
-    if (s_lock) xSemaphoreGive(s_lock);
+int blocklist_store_upload_finish(uint32_t *out_count) {
+    if (!s_up_active || !s_part) return -1;
 
-    if (r == 0) {
-        Serial.printf("[blocklist] uploaded %u hashes (%u bytes, v%u)\n",
-                      (unsigned)plan.count, (unsigned)plan.write_bytes, (unsigned)plan.version);
-        return 0;
+    if (up_flush_locked(1) != 0) {
+        blocklist_store_upload_abort();
+        return -6;
     }
-    Serial.println("[blocklist] post-write validation FAILED");
-    return -6;
+    if (s_up.written != s_up_content_len) {
+        blocklist_store_upload_abort();
+        return -7;
+    }
+
+    uint32_t expected = s_up_expected;
+    int rr = remap_locked();
+    if (rr != 0 || s_count != expected) {
+        Serial.printf("[blocklist] post-write validation failed: got %u expected %u\n",
+                      (unsigned)s_count, (unsigned)expected);
+        /* Invalidate the header so a partial table can never serve after a
+         * reboot. The old list was already erased at begin. */
+        unmap_locked();
+        esp_err_t ierr = esp_partition_erase_range(s_part, 0, FU_SECTOR);
+        esp_task_wdt_reset();
+        /* Only re-map when the header really was destroyed; otherwise stay on
+         * the embedded fallback rather than ever serving a partial table. */
+        if (ierr == ESP_OK) remap_locked();
+        if (s_lock) xSemaphoreGive(s_lock);
+        s_up_active = false;
+        return -8;
+    }
+
+    uint32_t written = s_up.written;
+    if (s_lock) xSemaphoreGive(s_lock);
+    s_up_active = false;
+    if (out_count) *out_count = s_count;
+    Serial.printf("[blocklist] streamed upload OK: %u hashes (%u bytes)\n",
+                  (unsigned)s_count, (unsigned)written);
+    return 0;
+}
+
+void blocklist_store_upload_abort(void) {
+    if (!s_up_active || !s_part) return;
+    Serial.println("[blocklist] upload aborted; invalidating partial table");
+    unmap_locked();
+    bool header_dead = (s_up.written == 0); /* begin erased the whole range */
+    if (s_up.written > 0) {
+        esp_err_t err = esp_partition_erase_range(s_part, 0, FU_SECTOR);
+        if (err != ESP_OK) {
+            Serial.printf("[blocklist] invalidate erase failed: %d\n", (int)err);
+        } else {
+            header_dead = true;
+        }
+        esp_task_wdt_reset();
+    }
+    /* Re-map only after the header is known dead: never leave a half-written
+     * table serving. Staying unmapped falls back to the embedded list. */
+    if (header_dead) remap_locked();
+    if (s_lock) xSemaphoreGive(s_lock);
+    s_up_active = false;
 }

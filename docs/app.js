@@ -834,7 +834,7 @@
       {file:"bootloader.bin",address:"0x2000",size:"~22 KB",purpose:"Second-stage ESP32-C5 bootloader"},
       {file:"partitions.bin",address:"0x8000",size:"3 KB",purpose:"Custom table needed for the blocks region"},
       {file:"boot_app0.bin",address:"0xE000",size:"8 KB",purpose:"otadata selector pointing at app0"},
-      {file:"app.bin",address:"0x10000",size:"~1.06 MB",purpose:"ESP-Adblock M6 firmware image"},
+      {file:"app.bin",address:"0x10000",size:"~1.06 MB",purpose:"ESP-Adblock M8c firmware image"},
       {file:"../lists/standard/blocklist.bin",address:"0x210000",size:"1.78 MB",purpose:"Compiled binary hash set (222,415 domains)"}]},
   esp32: { id:"esp32", label:"ESP32 Dev Module", chip:"ESP32", esptoolChip:"esp32",
     flash:"4 MB", psram:"no PSRAM", usb:"UART bridge (CP210x/CH340)", bootloader:"0x1000", cores:2,
@@ -843,7 +843,7 @@
     files:[
       {file:"bootloader.bin",address:"0x1000",size:"~24 KB",purpose:"Second-stage ESP32 bootloader"},
       {file:"partitions.bin",address:"0x8000",size:"3 KB",purpose:"Single-app 4 MB partition table"},
-      {file:"app.bin",address:"0x10000",size:"~1.02 MB",purpose:"ESP-Adblock M6 firmware image"},
+      {file:"app.bin",address:"0x10000",size:"~0.94 MB",purpose:"ESP-Adblock M8c firmware image"},
       {file:"../lists/standard/blocklist.bin",address:"0x1B0000",size:"1.78 MB",purpose:"Compiled binary hash set (222,415 domains)"}]},
   esp32c3: { id:"esp32c3", label:"ESP32-C3 SuperMini", chip:"ESP32-C3", esptoolChip:"esp32c3",
     flash:"4 MB", psram:"no PSRAM", usb:"native USB", bootloader:"0x0", cores:1, oled:false,
@@ -852,7 +852,7 @@
     files:[
       {file:"bootloader.bin",address:"0x0",size:"~20 KB",purpose:"Second-stage ESP32-C3 bootloader"},
       {file:"partitions.bin",address:"0x8000",size:"3 KB",purpose:"Single-app 4 MB partition table"},
-      {file:"app.bin",address:"0x10000",size:"~1.00 MB",purpose:"ESP-Adblock M6 firmware image"},
+      {file:"app.bin",address:"0x10000",size:"~1.01 MB",purpose:"ESP-Adblock M8c firmware image"},
       {file:"../lists/standard/blocklist.bin",address:"0x1B0000",size:"1.78 MB",purpose:"Compiled binary hash set (222,415 domains)"}]},
   esp32c3o: { id:"esp32c3o", label:"ESP32-C3 SuperMini OLED", chip:"ESP32-C3", esptoolChip:"esp32c3",
     flash:"4 MB", psram:"no PSRAM", usb:"native USB", bootloader:"0x0", cores:1, oled:true,
@@ -862,7 +862,7 @@
     files:[
       {file:"bootloader.bin",address:"0x0",size:"~20 KB",purpose:"Second-stage ESP32-C3 bootloader"},
       {file:"partitions.bin",address:"0x8000",size:"3 KB",purpose:"Single-app 4 MB partition table"},
-      {file:"app.bin",address:"0x10000",size:"~1.01 MB",purpose:"ESP-Adblock M7 + 72×40 (0.42 inch) SSD1306 OLED firmware"},
+      {file:"app.bin",address:"0x10000",size:"~1.04 MB",purpose:"ESP-Adblock M8c + 72×40 (0.42 inch) SSD1306 OLED firmware"},
       {file:"../lists/standard/blocklist.bin",address:"0x1B0000",size:"1.78 MB",purpose:"Compiled binary hash set (222,415 domains)"}]},
   esp32c6: { id:"esp32c6", label:"XIAO ESP32-C6", chip:"ESP32-C6", esptoolChip:"esp32c6",
     flash:"4 MB", psram:"no PSRAM", usb:"native USB", bootloader:"0x0", cores:1, oled:false,
@@ -871,7 +871,7 @@
     files:[
       {file:"bootloader.bin",address:"0x0",size:"~22 KB",purpose:"Second-stage ESP32-C6 bootloader"},
       {file:"partitions.bin",address:"0x8000",size:"3 KB",purpose:"Single-app 4 MB partition table"},
-      {file:"app.bin",address:"0x10000",size:"~1.05 MB",purpose:"ESP-Adblock M6 firmware image"},
+      {file:"app.bin",address:"0x10000",size:"~1.00 MB",purpose:"ESP-Adblock M8c firmware image"},
       {file:"../lists/standard/blocklist.bin",address:"0x1B0000",size:"1.78 MB",purpose:"Compiled binary hash set (222,415 domains)"}]},
   esp32s3: { id:"esp32s3", label:"ESP32-S3 Dev Module", chip:"ESP32-S3", esptoolChip:"esp32s3",
     flash:"8 MB", psram:"8 MB", usb:"native USB", bootloader:"0x0", cores:2, oled:false,
@@ -881,7 +881,7 @@
       {file:"bootloader.bin",address:"0x0",size:"~22 KB",purpose:"Second-stage ESP32-S3 bootloader"},
       {file:"partitions.bin",address:"0x8000",size:"3 KB",purpose:"Custom table needed for the blocks region"},
       {file:"boot_app0.bin",address:"0xE000",size:"8 KB",purpose:"otadata selector pointing at app0"},
-      {file:"app.bin",address:"0x10000",size:"~1.06 MB",purpose:"ESP-Adblock M6 firmware image"},
+      {file:"app.bin",address:"0x10000",size:"~0.92 MB",purpose:"ESP-Adblock M8c firmware image"},
       {file:"../lists/standard/blocklist.bin",address:"0x210000",size:"1.78 MB",purpose:"Compiled binary hash set (222,415 domains)"}]}
 };
 

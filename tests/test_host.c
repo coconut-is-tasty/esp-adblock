@@ -241,8 +241,15 @@ static void test_flash_upload(void) {
   bad[0] = 'X';
   CHECK(flash_upload_plan(bad, 32, 0x5F0000, &plan) == FU_ERR_BAD_MAGIC);
 
+  /* bad magic via header-first validator too */
+  uint8_t hb[FU_HEADER_SIZE];
+  memcpy(hb, img, sizeof(hb));
+  hb[0] = 'X';
+  fu_header fh;
+  CHECK(flash_upload_header(hb, 32, 0x5F0000, &fh) == FU_ERR_BAD_MAGIC);
+
   /* length mismatch: count says 2 but only 8 bytes of hashes */
-  CHECK(flash_upload_plan(img, 24, 0x5F0000, &plan) == FU_ERR_BAD_LENGTH);
+  CHECK(flash_upload_plan(img, 24, 0x5F0000, &plan) == FU_ERR_COUNT_MISMATCH);
 
   /* not sorted: h0 > h1 */
   uint8_t uns[32];
@@ -255,16 +262,142 @@ static void test_flash_upload(void) {
   /* too big for partition */
   CHECK(flash_upload_plan(img, sizeof(img), 16, &plan) == FU_ERR_TOO_BIG);
 
+  /* header-first validation specifics */
+  uint8_t hdr[FU_HEADER_SIZE];
+  memcpy(hdr, img, FU_HEADER_SIZE);
+  CHECK(flash_upload_header(hdr, 32, 0x5F0000, &fh) == FU_OK);
+  CHECK(fh.count == 2 && fh.version == 1 && fh.total_bytes == 32);
+
+  uint32_t badver = 2;
+  uint8_t hv[FU_HEADER_SIZE];
+  memcpy(hv, hdr, sizeof(hv));
+  memcpy(hv + 4, &badver, 4);
+  CHECK(flash_upload_header(hv, 32, 0x5F0000, &fh) == FU_ERR_BAD_VERSION);
+
+  uint32_t zerocnt = 0;
+  uint8_t hz[FU_HEADER_SIZE];
+  memcpy(hz, hdr, sizeof(hz));
+  memcpy(hz + 8, &zerocnt, 4);
+  CHECK(flash_upload_header(hz, 16, 0x5F0000, &fh) == FU_ERR_ZERO_COUNT);
+
+  /* count over region (count requires more than 4 MB blocks) */
+  uint32_t overcnt = (0x250000u - 16u) / 8u + 1u; /* 303,103 -> 2,424,840 B */
+  uint8_t ho[FU_HEADER_SIZE];
+  memcpy(ho, hdr, sizeof(ho));
+  memcpy(ho + 8, &overcnt, 4);
+  CHECK(flash_upload_header(ho, 0x250000u, 0x250000u, &fh) ==
+        FU_ERR_OVER_CAPACITY);
+
+  /* real tiers: standard fits 4 MB, max is 8 MB-only and rejected on 4 MB */
+  uint8_t std_hdr[FU_HEADER_SIZE] = {'E', 'S', 'P', 'H'};
+  uint32_t v1 = 1, std_cnt = 222415u, std_rsv = 0;
+  memcpy(std_hdr + 4, &v1, 4);
+  memcpy(std_hdr + 8, &std_cnt, 4);
+  memcpy(std_hdr + 12, &std_rsv, 4);
+  CHECK(flash_upload_header(std_hdr, 1779336u, 0x250000u, &fh) == FU_OK);
+  CHECK(fh.count == 222415u && fh.total_bytes == 1779336u);
+  CHECK(flash_upload_header(std_hdr, 1779336u, 0x5F0000u, &fh) == FU_OK);
+
+  uint8_t max_hdr[FU_HEADER_SIZE];
+  memcpy(max_hdr, std_hdr, sizeof(max_hdr));
+  uint32_t max_cnt = 354360u;
+  memcpy(max_hdr + 8, &max_cnt, 4);
+  CHECK(flash_upload_header(max_hdr, 2834896u, 0x5F0000u, &fh) == FU_OK);
+  CHECK(fh.count == 354360u && fh.total_bytes == 2834896u);
+  CHECK(flash_upload_header(max_hdr, 2834896u, 0x250000u, &fh) ==
+        FU_ERR_TOO_BIG);
+
   /* erase round-up */
   CHECK(flash_upload_erase_bytes(1) == FU_SECTOR);
   CHECK(flash_upload_erase_bytes(4096) == 4096);
   CHECK(flash_upload_erase_bytes(4097) == 8192);
   CHECK(flash_upload_erase_bytes(701448) == 704512);
+  /* M8c: only the sectors the upload actually needs */
+  CHECK(flash_upload_erase_bytes(1779336u) == 435u * 4096u); /* 1,781,760 */
+  CHECK(flash_upload_erase_bytes(2834896u) == 693u * 4096u); /* 2,838,528 */
+  CHECK(flash_upload_erase_bytes(0x5F0000u) == 0x5F0000u);   /* 1520 sectors */
+  CHECK(flash_upload_erase_bytes(0x250000u) == 0x250000u);   /* 592 sectors */
 
   /* token compare */
   CHECK(fu_token_eq("secret", 6, "secret", 6) == 1);
   CHECK(fu_token_eq("secret", 6, "secreT", 6) == 0);
   CHECK(fu_token_eq("sec", 3, "secret", 6) == 0);
+}
+
+static void test_fu_stream(void) {
+  fu_stream s;
+  /* Fixed 4 KB staging buffer, 4-byte aligned, independent of list size. */
+  CHECK(sizeof(s.buf) == FU_STREAM_CHUNK);
+  CHECK(((uintptr_t)s.buf & 3u) == 0);
+  CHECK(sizeof(s) <= FU_STREAM_CHUNK + 32u);
+
+  /* Reconstruct a stream fed in odd-sized network chunks. Mid-stream writes
+   * stay 4-byte aligned; the final tail is flushed explicitly. */
+  uint8_t input[9000], output[9000];
+  for (size_t i = 0; i < sizeof(input); i++)
+    input[i] = (uint8_t)(i * 31u + 7u);
+  static const size_t chunks[] = {1, 2, 3, 4095, 7, 4096, 13, 778, 1000};
+  fu_stream_init(&s, (uint32_t)sizeof(input));
+  size_t in_off = 0, out_off = 0, ci = 0;
+  while (in_off < sizeof(input)) {
+    size_t want = chunks[ci++ % (sizeof(chunks) / sizeof(chunks[0]))];
+    if (want > sizeof(input) - in_off)
+      want = sizeof(input) - in_off;
+    size_t n = fu_stream_append(&s, input + in_off, want);
+    CHECK(n > 0);
+    in_off += n;
+    while (fu_stream_ready(&s, 0)) {
+      size_t wl = fu_stream_write_len(&s, 0);
+      CHECK(wl > 0 && wl <= FU_STREAM_CHUNK && (wl & 3u) == 0);
+      CHECK(s.written + s.len <= s.total);
+      memcpy(output + out_off, s.buf, wl);
+      out_off += wl;
+      fu_stream_commit(&s, wl);
+    }
+  }
+  while (fu_stream_ready(&s, 1)) {
+    size_t wl = fu_stream_write_len(&s, 1);
+    CHECK(wl > 0);
+    memcpy(output + out_off, s.buf, wl);
+    out_off += wl;
+    fu_stream_commit(&s, wl);
+  }
+  CHECK(s.written == sizeof(input));
+  CHECK(out_off == sizeof(input));
+  CHECK(s.len == 0);
+  CHECK(memcmp(input, output, sizeof(input)) == 0);
+
+  /* 4095 bytes do not fill the staging buffer; the 4096th does. */
+  fu_stream_init(&s, 4096);
+  CHECK(fu_stream_append(&s, input, 4095) == 4095);
+  CHECK(!fu_stream_ready(&s, 0));
+  CHECK(fu_stream_append(&s, input + 4095, 1) == 1);
+  CHECK(fu_stream_ready(&s, 0));
+  CHECK(fu_stream_write_len(&s, 0) == 4096);
+  fu_stream_commit(&s, 4096);
+  CHECK(s.written == 4096 && s.len == 0);
+
+  /* Final partial tail is flushed only with final=1. */
+  fu_stream_init(&s, 100);
+  CHECK(fu_stream_append(&s, input, 100) == 100);
+  CHECK(!fu_stream_ready(&s, 0));
+  CHECK(fu_stream_ready(&s, 1));
+  CHECK(fu_stream_write_len(&s, 1) == 100);
+  fu_stream_commit(&s, 100);
+  CHECK(s.written == 100 && s.len == 0);
+
+  /* Append never exceeds the declared Content-Length. */
+  fu_stream_init(&s, 10);
+  CHECK(fu_stream_append(&s, input, 20) == 10);
+  CHECK(fu_stream_append(&s, input, 1) == 0);
+  CHECK(s.written + s.len == 10);
+
+  /* Commit shifts the carry bytes to the front of the buffer. */
+  fu_stream_init(&s, 8);
+  CHECK(fu_stream_append(&s, input, 6) == 6);
+  fu_stream_commit(&s, 4);
+  CHECK(s.written == 4 && s.len == 2);
+  CHECK(s.buf[0] == input[4] && s.buf[1] == input[5]);
 }
 
 static void test_serial_proto(void) {
@@ -405,20 +538,27 @@ static void test_board_config(void) {
   const board_spec *c5 = board_get(BOARD_ESP32C5);
   CHECK(c5 && c5->usb_native && c5->psram_expected && c5->bootloader_offset == 0x2000);
   CHECK(c5->flash_bytes == 8u * 1024u * 1024u);
+  CHECK(c5->blocks_bytes == 0x5F0000u);
   const board_spec *e32 = board_get(BOARD_ESP32);
   CHECK(e32 && !e32->usb_native && e32->bootloader_offset == 0x1000);
   CHECK(e32->flash_bytes == 4u * 1024u * 1024u);
+  CHECK(e32->blocks_bytes == 0x250000u);
   const board_spec *c3 = board_get(BOARD_ESP32C3);
   CHECK(c3 && c3->usb_native && c3->bootloader_offset == 0x0 && !c3->oled_present);
+  CHECK(c3->blocks_bytes == 0x250000u);
   const board_spec *c3o = board_get(BOARD_ESP32C3O);
   CHECK(c3o && c3o->oled_present && c3o->oled_sda == 5 && c3o->oled_scl == 6);
   CHECK(c3o && c3o->oled_i2c_addr == 0x3C && c3o->oled_width == 72 &&
         c3o->oled_height == 40);
+  CHECK(c3o->blocks_bytes == 0x250000u);
   const board_spec *c6 = board_get(BOARD_ESP32C6);
   CHECK(c6 && c6->usb_native && c6->bootloader_offset == 0x0);
+  CHECK(c6->blocks_bytes == 0x250000u);
   const board_spec *s3 = board_get(BOARD_ESP32S3);
   CHECK(s3 && s3->usb_native && s3->psram_expected && s3->bootloader_offset == 0x0);
   CHECK(s3->flash_bytes == 8u * 1024u * 1024u);
+  CHECK(s3->blocks_bytes == 0x5F0000u);
+  CHECK(board_blocks_bytes() == 0x5F0000u); /* default selected = esp32c5 */
   /* id mapping */
   CHECK(board_id_from_string("esp32c3o") == BOARD_ESP32C3O);
   CHECK(board_id_from_string("nope") == BOARD_UNKNOWN);
@@ -443,6 +583,8 @@ int main(void) {
   test_min_ttl();
   printf("== test_flash_upload ==\n");
   test_flash_upload();
+  printf("== test_fu_stream ==\n");
+  test_fu_stream();
   printf("== test_serial_proto ==\n");
   test_serial_proto();
   printf("== test_canary_exclude ==\n");

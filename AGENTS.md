@@ -21,9 +21,16 @@ pipeline (lists/sources.standard.txt + sources.max.txt, tiers.json, pruning, all
 manifest, license flags). M8b license remediation (Peter Lowe removed; lists/NOTICE.md +
 LICENSE-GPL-3.0.txt; code MIT, compiled blocklist data GPL-3.0) + format-drift guards (>=95% declared
 count, reject *. / +. wildcard drift, sample migrated URLs) + shared docs/firmware/lists/{standard,max}.
+M8c streaming /upload: header-first 16-byte validation before any erase, per-board limit from
+board_config/partition (8 MB 6,225,920 B, 4 MB 2,424,832 B; HTTP 413 naming limit; chunked 411),
+4 KB staging stream (flat RAM, no full-body alloc), erase only ceil(len/4096)*4096 sectors in
+WDT-safe chunks, lookup mutex held across swap (DNS pauses during upload), abort invalidates
+partial table; site tier limits + /upload 413 row + swap-pause docs.
 BLOCKLIST: standard 222,415 domains = 1,779,336 B (16-byte header + 222,415 x 8); max 354,360 =
 2,834,896 B (8 MB boards only; 4 MB boards reject it). Manifest records distribution_license=GPL-3.0
 and corresponding_source per tier. Shared bins: docs/firmware/lists/{standard,max}/blocklist.bin.
+Upload limits: blocks region 8 MB = 0x5F0000 = 6,225,920 B (5.94 MiB); 4 MB = 0x250000 = 2,424,832 B
+(2.31 MiB); `board_config` blocks_bytes + runtime s_part->size.
 BOARD MATRIX (authoritative = partitions CSVs + docs/firmware/<id>/manifest.json):
  esp32c5 XIAO ESP32-C5 | 8M/8M PSRAM | native USB | boot 0x2000 | OTA | blocks 0x210000 (5.94MB) | SHIPPING+TESTED
  esp32   ESP32 Dev Module | 4M/no PSRAM | UART CP210x/CH340 | boot 0x1000 | single-app | blocks 0x1B0000
@@ -70,6 +77,33 @@ below). Other boards not yet owned.
   10.163.133.99 = 65 px fits in 72 px; <=5 lines; render brand / IP / blocked / queries.
 - OLED task reads stats snapshots via `dns_server_stats()` and never takes the lookup mutex;
   OLED code is compiled out on non-OLED boards (`#if defined(ESPBOARD_OLED)`).
+
+## M8c upload + verified state (2026-12-18)
+
+- `/upload` streams header-first: only the 16-byte ESPH header is read before validation
+  (`flash_upload_header`); bad magic/version/count/length returns 400 and never touches flash.
+  Content-Length 0 or > blocks limit returns 413 with comma-formatted limit; Transfer-Encoding:
+  chunked returns 411. Per-board limit is derived from actual `blocks` partition (fallback
+  `board_config.blocks_bytes`), not hardcoded in the handler.
+- Peak upload RAM is ~9 KB static (4 KB `fu_stream` staging + 4 KB HTTP `s_rx` + existing request
+  buffer), independent of list size; no full-body allocation (old `HTTP_MAX_BODY` removed).
+  No-PSRAM board evidence: connected C5 running older test firmware reported `heap_free=101652`,
+  `psram_free=0`; site `/stats` sample on PSRAM C5 shows `heap_free=182440`, `psram_free=7961504`.
+- Swap holds the lookup mutex from `blocklist_store_upload_begin` through `finish`/`abort`:
+  DNS answers pause during erase/write (site warns ~10–30 s; bench timing pending). Erase is only
+  `ceil(content_len/4096)*4096` bytes (standard 435 sectors, max 693) in 64 KB WDT-safe chunks;
+  writes flush 4 KB aligned chunks via `esp_partition_write` with WDT reset + yield. Abort/short
+  read/validation failure invalidates the header sector and falls back rather than serving a partial.
+- `make test` passes (includes `test_flash_upload`, `test_fu_stream` alignment/tail/erase math,
+  4 MB max rejection, bad magic/version/count mismatch/over-capacity, board `blocks_bytes`).
+  `python3 tools/build_matrix.py` rebuilt all six bins/manifests; flash offsets, partition CSVs,
+  PSRAM/SRAM cache sizing, DNS lookup path, serial grammar, and token auth unchanged.
+- New `app_bytes`: esp32c5 1,061,167; esp32 937,732; esp32c3 1,012,409; esp32c3o 1,039,403;
+  esp32c6 999,128; esp32s3 918,533. Site `BOARDS` app labels updated; section 12 + `release/` untouched.
+- Hardware bench pending on the desk C5: flash new `app.bin`, confirm `STATS blocklist=222415`,
+  standard/max upload with per-device token, measure DNS pause duration, bad-header 400 (old list
+  still serving), old baked token 401, and later 4 MB-board max → 413 naming 2,424,832 B.
+  Never commit or print the board's NVS token.
 
 ## Verified baseline (Step 0, 2026-12-18)
 
