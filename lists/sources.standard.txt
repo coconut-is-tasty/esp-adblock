@@ -10,7 +10,12 @@
 # https://urlhaus.abuse.ch/downloads/hostfile/ now returns HTTP 410 Gone;
 # since 2026-10-21 abuse.ch file exports require an Auth-Key
 # (https://urlhaus.abuse.ch/api/). Re-enable only with an authorized fetch/cache.
-hosts    https://pgl.yoyo.org/adservers/serverlist.php?hostformat=hosts&showintro=0&mimetype=plaintext    peterlowe.txt
+#
+# REMOVED 2026-12-18: Peter Lowe's Adservers list uses the custom non-commercial
+# McRae General Public License v4.r53 (https://pgl.yoyo.org/license/), which is
+# incompatible with distributing the compiled standard blocklist. Do not re-enable
+# without explicit license resolution.
+# hosts  https://pgl.yoyo.org/adservers/serverlist.php?hostformat=hosts&showintro=0&mimetype=plaintext    peterlowe.txt
 hosts    https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts                                 stevenblack.txt
 domains  https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/multi-onlydomains.txt     hagezi_multi.txt
 domains  https://raw.githubusercontent.com/sjhgvr/oisd/main/domainswild2_small.txt                        oisd_small.txt

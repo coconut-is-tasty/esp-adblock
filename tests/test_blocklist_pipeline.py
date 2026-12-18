@@ -340,6 +340,110 @@ class HeaderRoundTripTests(unittest.TestCase):
             self.assertTrue(one["fetched_at"].endswith("Z"))
             self.assertIn("license_url", one)
             self.assertEqual(two["contributed_unique"], 1)
+            self.assertEqual(t["distribution_license"], "GPL-3.0")
+            cs = t["corresponding_source"]
+            self.assertIn("--tier standard", cs["build_recipe"])
+            self.assertEqual(cs["source_urls"],
+                             ["https://example.invalid/one",
+                              "https://example.invalid/two"])
+            self.assertEqual(cs["source_sha256"], {
+                "one.txt": one["sha256"], "two.txt": two["sha256"]})
+            self.assertEqual(cs["notice"], "lists/NOTICE.md")
+            self.assertEqual(cs["license"], "lists/LICENSE-GPL-3.0.txt")
+
+    def _run_build_with_cache(self, td, source_lines, header="# Entries: 100\n",
+                              url="https://example.invalid/wildcard/multi-onlydomains.txt"):
+        cache = os.path.join(td, "cache")
+        os.makedirs(cache)
+        with open(os.path.join(cache, "src.txt"), "w", encoding="utf-8") as f:
+            f.write(header + source_lines)
+        sources = os.path.join(td, "sources.txt")
+        with open(sources, "w", encoding="utf-8") as f:
+            f.write("domains %s src.txt\n" % url)
+        allow = os.path.join(td, "allow.txt")
+        open(allow, "w").close()
+        must = os.path.join(td, "must.txt")
+        open(must, "w").close()
+        tiers = os.path.join(td, "tiers.json")
+        with open(tiers, "w", encoding="utf-8") as f:
+            json.dump({"standard": {"target": 1000, "hard_cap": 1000,
+                                    "region_bytes": 16 + 8000},
+                       "max": {"target": 1000, "hard_cap": 1000,
+                               "region_bytes": 16 + 8000}}, f)
+        out = os.path.join(td, "out.bin")
+        manifest = os.path.join(td, "manifest.json")
+        args = type("Args", (), {
+            "tier": "standard", "sources": sources,
+            "tiers_file": tiers, "allowlist": allow,
+            "must_resolve": must, "manifest": manifest,
+            "out": out, "cache_dir": cache, "offline": True,
+            "refresh": False, "insecure": False,
+        })()
+        return args, out, manifest
+
+    def test_wildcard_and_plus_dot_lines_fail_naming_source(self):
+        with tempfile.TemporaryDirectory() as td:
+            for bad in ("*.example.com", "+.example.com"):
+                with self.subTest(bad=bad):
+                    path = os.path.join(td, "drift.txt")
+                    with open(path, "w", encoding="utf-8") as f:
+                        f.write("# comment\ngood.example\n%s\n" % bad)
+                    with self.assertRaises(mb.BlocklistError) as cm:
+                        mb.load_source_domains(path, "domains",
+                                               "hagezi_multi.txt")
+                    msg = str(cm.exception)
+                    self.assertIn("format drift", msg)
+                    self.assertIn("hagezi_multi.txt", msg)
+                    self.assertIn(bad[:2], msg)
+
+    def test_declared_count_must_be_at_least_95_percent(self):
+        with tempfile.TemporaryDirectory() as td:
+            lines = "\n".join("d%03d.example" % i for i in range(94)) + "\n"
+            args, out, manifest = self._run_build_with_cache(td, lines)
+            with self.assertRaises(mb.BlocklistError) as cm:
+                with contextlib.redirect_stdout(io.StringIO()):
+                    mb.build_tier(args)
+            msg = str(cm.exception)
+            self.assertIn("format drift", msg)
+            self.assertIn("src.txt", msg)
+            self.assertIn("parsed 94", msg)
+            self.assertIn("declared header count 100", msg)
+            self.assertFalse(os.path.exists(out))
+            self.assertFalse(os.path.exists(manifest))
+
+        with tempfile.TemporaryDirectory() as td:
+            lines = "\n".join("d%03d.example" % i for i in range(95)) + "\n"
+            args, out, manifest = self._run_build_with_cache(td, lines)
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(mb.build_tier(args), 0)
+            self.assertTrue(os.path.exists(out))
+            self.assertTrue(os.path.exists(manifest))
+
+    def test_migrated_url_samples_and_license_manifest_fields(self):
+        with tempfile.TemporaryDirectory() as td:
+            comments = "# header\n# Number of entries: 25\n\n"
+            domains = "\n".join("d%02d.example" % i for i in range(25)) + "\n"
+            args, out, manifest = self._run_build_with_cache(
+                td, domains, header=comments)
+            with contextlib.redirect_stdout(io.StringIO()) as buf:
+                self.assertEqual(mb.build_tier(args), 0)
+            log = buf.getvalue()
+            self.assertIn("declared=25", log)
+            self.assertIn("parsed=", log)
+            with open(manifest, "r", encoding="utf-8") as f:
+                m = json.load(f)
+            t = m["tiers"]["standard"]
+            src = t["sources"][0]
+            self.assertTrue(src["migrated_url"])
+            self.assertEqual(len(src["sample_lines"]), 20)
+            self.assertEqual(src["sample_lines"][0], "d00.example")
+            self.assertEqual(src["sample_lines"][-1], "d19.example")
+            self.assertEqual(t["distribution_license"], "GPL-3.0")
+            self.assertEqual(
+                t["corresponding_source"]["source_urls"],
+                ["https://example.invalid/wildcard/multi-onlydomains.txt"])
+            self.assertIn("src.txt",
+                          t["corresponding_source"]["source_sha256"])
 
 
 if __name__ == "__main__":

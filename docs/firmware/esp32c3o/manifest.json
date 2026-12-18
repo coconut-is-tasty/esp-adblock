@@ -21,8 +21,8 @@
       "file": "app.bin"
     },
     {
-      "offset": "0x1b0000",
-      "file": "blocklist.bin"
+      "address": "0x1b0000",
+      "file": "../lists/standard/blocklist.bin"
     }
   ],
   "partitions": [

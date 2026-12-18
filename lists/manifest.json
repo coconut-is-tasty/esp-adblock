@@ -6,19 +6,18 @@
       "target": 250000,
       "hard_cap": 303102,
       "region_bytes": 2424832,
-      "raw_entries": 342272,
-      "deduped": 271142,
-      "pruned": 222422,
+      "raw_entries": 338686,
+      "deduped": 271133,
+      "pruned": 222418,
       "excluded": 3,
-      "final_count": 222419,
-      "count": 222419,
+      "final_count": 222415,
+      "count": 222415,
       "bin": "data/blocklist-standard.bin",
-      "bin_bytes": 1779368,
-      "bytes": 1779368,
-      "sha256": "2d909d6761becb8b6b0fecd9a0d3d043837ac5ab70301c177a5131588fe84969",
+      "bin_bytes": 1779336,
+      "bytes": 1779336,
+      "sha256": "c7d4fc13ea4cd1aaaec58cff09644aba05f12619f51cca3867293de0c642ddbb",
       "pct_of_hard_cap": 73.38,
       "sources_used": [
-        "peterlowe.txt",
         "stevenblack.txt",
         "hagezi_multi.txt",
         "oisd_small.txt"
@@ -26,27 +25,12 @@
       "dropped_sources": [],
       "sources": [
         {
-          "name": "peterlowe",
-          "url": "https://pgl.yoyo.org/adservers/serverlist.php?hostformat=hosts&showintro=0&mimetype=plaintext",
-          "cache_file": "peterlowe.txt",
-          "version_string_from_header": "Fri, 18 Dec 2026 10:03:39 GMT",
-          "declared_entries": 3586,
-          "contributed_unique": 3330,
-          "sha256": "16c66298802b53347939210c7007e86b0ab6bf3274e3c34c843c3dd63840f1a4",
-          "bytes": 96120,
-          "fetched_at": "2026-12-18T11:30:34Z",
-          "license_url": "https://pgl.yoyo.org/license/",
-          "license": "Custom (McRae General Public License v4.r53; non-commercial)",
-          "copyleft": false,
-          "status": "used"
-        },
-        {
           "name": "stevenblack",
           "url": "https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts",
           "cache_file": "stevenblack.txt",
           "version_string_from_header": "18 December 2026 03:38:43 (UTC)",
           "declared_entries": 91974,
-          "contributed_unique": 41818,
+          "contributed_unique": 45106,
           "sha256": "28f17709a4aaa2de035dc7f8e33d7bb504c32364ef599ce0d1d2c87174571c1a",
           "bytes": 2768677,
           "fetched_at": "2026-12-18T11:30:35Z",
@@ -61,14 +45,37 @@
           "cache_file": "hagezi_multi.txt",
           "version_string_from_header": "2026.1218.0744.58",
           "declared_entries": 177837,
-          "contributed_unique": 168486,
+          "contributed_unique": 168522,
           "sha256": "028bda1d7517e6600f28a598d92148bc88871fd6d9bc3b531f2c043c98b8aa71",
           "bytes": 3584617,
           "fetched_at": "2026-12-18T11:33:37Z",
           "license_url": "https://github.com/hagezi/dns-blocklists/blob/main/LICENSE",
           "license": "GPL-3.0",
           "copyleft": true,
-          "status": "used"
+          "status": "used",
+          "migrated_url": true,
+          "sample_lines": [
+            "telemetry.001-studio.com",
+            "fd01ce9a02.0012e30263.com",
+            "ad.001zb.com",
+            "analytics.004gmbh.de",
+            "bd100.010lm.com",
+            "a8clk.011330.jp",
+            "0db65504c2.012dadaa06.com",
+            "delta.014d5623b8bbec.click",
+            "0151fcp.0151fcb58337f2a80544687514938279fa3f84bc.com",
+            "017f7ap.017f7aa0a7d095b13114a019d282599ffb8a4a95.com",
+            "tracking.01alarme.fr",
+            "ads.01film.cc",
+            "securite.01net.com",
+            "umami.01o.de",
+            "ccg-telemetry.01republic.io",
+            "ads.021.rs",
+            "640e9c8809.024d29d539.com",
+            "img.0279.net",
+            "o.027eat.com",
+            "f220e81bc1.02a30fd4b8.com"
+          ]
         },
         {
           "name": "oisd_small",
@@ -76,14 +83,37 @@
           "cache_file": "oisd_small.txt",
           "version_string_from_header": "202612180905",
           "declared_entries": 69234,
-          "contributed_unique": 8785,
+          "contributed_unique": 8787,
           "sha256": "b7a2c644a484ab2360d3013a7ea049a8384ce2715e63ed83ed2c45df433b96d7",
           "bytes": 1349639,
           "fetched_at": "2026-12-18T11:33:38Z",
           "license_url": "https://github.com/sjhgvr/oisd/blob/main/LICENSE",
           "license": "GPL-3.0",
           "copyleft": true,
-          "status": "used"
+          "status": "used",
+          "migrated_url": true,
+          "sample_lines": [
+            "0-02.net",
+            "0.myikas.com",
+            "000491b06a.com",
+            "000c34b44b.1c3139f0ca.com",
+            "000webhostapp.com",
+            "0017c6c37c.com",
+            "00427011ae.com",
+            "005ad66f1d.com",
+            "006cdb072c.57b7c28578.com",
+            "007bq3y7e5.com",
+            "009f45b51c.com",
+            "00a39e6dfd.com",
+            "00a4722597.com",
+            "00c8741ed3.com",
+            "00k456wyh.com",
+            "01168nl.com",
+            "011qt7cln.com",
+            "014092798f.3d721db5a7.com",
+            "01466b626e.b173280abe.com",
+            "0171pjx5q.com"
+          ]
         }
       ],
       "license_flags": [
@@ -100,6 +130,51 @@
           "copyleft": true
         }
       ],
+      "distribution_license": "GPL-3.0",
+      "corresponding_source": {
+        "build_recipe": "python3 tools/make_blocklist.py --tier standard --prefer-cache --sources lists/sources.standard.txt --tiers-file lists/tiers.json --allowlist lists/allowlist.txt --must-resolve lists/must_resolve.txt --out data/blocklist-standard.bin",
+        "source_urls": [
+          "https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts",
+          "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/multi-onlydomains.txt",
+          "https://raw.githubusercontent.com/sjhgvr/oisd/main/domainswild2_small.txt"
+        ],
+        "source_sha256": {
+          "stevenblack.txt": "28f17709a4aaa2de035dc7f8e33d7bb504c32364ef599ce0d1d2c87174571c1a",
+          "hagezi_multi.txt": "028bda1d7517e6600f28a598d92148bc88871fd6d9bc3b531f2c043c98b8aa71",
+          "oisd_small.txt": "b7a2c644a484ab2360d3013a7ea049a8384ce2715e63ed83ed2c45df433b96d7"
+        },
+        "sources": [
+          {
+            "name": "stevenblack",
+            "url": "https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts",
+            "cache_file": "stevenblack.txt",
+            "sha256": "28f17709a4aaa2de035dc7f8e33d7bb504c32364ef599ce0d1d2c87174571c1a",
+            "bytes": 2768677,
+            "license": "MIT",
+            "license_url": "https://github.com/StevenBlack/hosts/blob/master/license.txt"
+          },
+          {
+            "name": "hagezi_multi",
+            "url": "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/multi-onlydomains.txt",
+            "cache_file": "hagezi_multi.txt",
+            "sha256": "028bda1d7517e6600f28a598d92148bc88871fd6d9bc3b531f2c043c98b8aa71",
+            "bytes": 3584617,
+            "license": "GPL-3.0",
+            "license_url": "https://github.com/hagezi/dns-blocklists/blob/main/LICENSE"
+          },
+          {
+            "name": "oisd_small",
+            "url": "https://raw.githubusercontent.com/sjhgvr/oisd/main/domainswild2_small.txt",
+            "cache_file": "oisd_small.txt",
+            "sha256": "b7a2c644a484ab2360d3013a7ea049a8384ce2715e63ed83ed2c45df433b96d7",
+            "bytes": 1349639,
+            "license": "GPL-3.0",
+            "license_url": "https://github.com/sjhgvr/oisd/blob/main/LICENSE"
+          }
+        ],
+        "notice": "lists/NOTICE.md",
+        "license": "lists/LICENSE-GPL-3.0.txt"
+      },
       "warnings": []
     },
     "max": {
@@ -137,7 +212,30 @@
           "license_url": "https://github.com/hagezi/dns-blocklists/blob/main/LICENSE",
           "license": "GPL-3.0",
           "copyleft": true,
-          "status": "used"
+          "status": "used",
+          "migrated_url": true,
+          "sample_lines": [
+            "telemetry.001-studio.com",
+            "ad.001zb.com",
+            "analytics.004gmbh.de",
+            "bd100.010lm.com",
+            "a8clk.011330.jp",
+            "sentry.011bq.app",
+            "delta.014d5623b8bbec.click",
+            "0151fcp.0151fcb58337f2a80544687514938279fa3f84bc.com",
+            "017f7ap.017f7aa0a7d095b13114a019d282599ffb8a4a95.com",
+            "tracking.01alarme.fr",
+            "a8.01cloud.jp",
+            "ads.01film.cc",
+            "securite.01net.com",
+            "umami.01o.de",
+            "ccg-telemetry.01republic.io",
+            "ads.021.rs",
+            "img.0279.net",
+            "o.027eat.com",
+            "03e7fbp.03e7fb2bb603196d16d1922f57ffb94bb98c2d50.com",
+            "a8cv.03plus.net"
+          ]
         },
         {
           "name": "oisd_big",
@@ -152,7 +250,30 @@
           "license_url": "https://github.com/sjhgvr/oisd/blob/main/LICENSE",
           "license": "GPL-3.0",
           "copyleft": true,
-          "status": "used"
+          "status": "used",
+          "migrated_url": true,
+          "sample_lines": [
+            "0-0-2day.vercel.app",
+            "0-02.net",
+            "0-249.vercel.app",
+            "0-8b.vercel.app",
+            "0-auth-b1-us.vercel.app",
+            "0-g9.vercel.app",
+            "0-ps.vercel.app",
+            "0-serv.vercel.app",
+            "0.myikas.com",
+            "000.gaysexe.free.fr",
+            "000.pe",
+            "000000.live",
+            "0000a.net",
+            "0002985647.weebly.com",
+            "00045040492.surf",
+            "000491b06a.com",
+            "000c34b44b.1c3139f0ca.com",
+            "000dn.com",
+            "000lkub.rcomhost.com",
+            "000ll4q.rcomhost.com"
+          ]
         }
       ],
       "license_flags": [
@@ -169,6 +290,40 @@
           "copyleft": true
         }
       ],
+      "distribution_license": "GPL-3.0",
+      "corresponding_source": {
+        "build_recipe": "python3 tools/make_blocklist.py --tier max --prefer-cache --sources lists/sources.max.txt --tiers-file lists/tiers.json --allowlist lists/allowlist.txt --must-resolve lists/must_resolve.txt --out data/blocklist-max.bin",
+        "source_urls": [
+          "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/pro-onlydomains.txt",
+          "https://raw.githubusercontent.com/sjhgvr/oisd/main/domainswild2_big.txt"
+        ],
+        "source_sha256": {
+          "hagezi_pro.txt": "aeacf42360f14ce0b720b24343ae5f340b13f4cf9f22cd17a4f2817041eba501",
+          "oisd_big.txt": "bb410f47ebc2e8e065b61709e6607185433f1e8e76edb8544ca735d226dee8fe"
+        },
+        "sources": [
+          {
+            "name": "hagezi_pro",
+            "url": "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/pro-onlydomains.txt",
+            "cache_file": "hagezi_pro.txt",
+            "sha256": "aeacf42360f14ce0b720b24343ae5f340b13f4cf9f22cd17a4f2817041eba501",
+            "bytes": 4763871,
+            "license": "GPL-3.0",
+            "license_url": "https://github.com/hagezi/dns-blocklists/blob/main/LICENSE"
+          },
+          {
+            "name": "oisd_big",
+            "url": "https://raw.githubusercontent.com/sjhgvr/oisd/main/domainswild2_big.txt",
+            "cache_file": "oisd_big.txt",
+            "sha256": "bb410f47ebc2e8e065b61709e6607185433f1e8e76edb8544ca735d226dee8fe",
+            "bytes": 4267980,
+            "license": "GPL-3.0",
+            "license_url": "https://github.com/sjhgvr/oisd/blob/main/LICENSE"
+          }
+        ],
+        "notice": "lists/NOTICE.md",
+        "license": "lists/LICENSE-GPL-3.0.txt"
+      },
       "warnings": []
     }
   }

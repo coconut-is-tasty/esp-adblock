@@ -13,11 +13,17 @@ with mutex-protected flash swap. M4 soft-AP "esp-adblock-setup" -> 192.168.4.1 +
 M5 serial line protocol v1 (PING/STATS/WIFI_GET/WIFI_SET/WIFI_SET_STATIC/WIFI_CLEAR/REBOOT;
 OK/ERR/EVENT; docs/SERIAL_PROTOCOL.md). M6 per-device upload token (NVS cfg/token, random 16-hex on
 first boot, TOKEN_GET/TOKEN_SET, /upload rejects old baked default) + canary exclusion
-(make_blocklist.py --exclude tools/canaries.txt; 87,679 -> 87,677; docs/CANARIES.md) + v1.0.0 release
-(tag pushed; assets esp-adblock-firmware-v1.0.0.zip + blocklist-2026-12-16.bin). M7 multi-board
+(make_blocklist.py --exclude tools/canaries.txt; docs/CANARIES.md) + v1.0.0 release
+(tag pushed; assets esp-adblock-firmware-v1.0.0.zip + blocklist-2026-12-16.bin; §12 historical). M7 multi-board
 (src/board_config.*, tools/build_matrix.py, partitions/custom4.csv, src/oled.*; site board selector +
-manifest-driven flasher + chip autodetect + connBoard + token row + section 12 release).
-BLOCKLIST: 87,677 domains = 701,432 B (16-byte header + 87,677 x 8).
+manifest-driven flasher + chip autodetect + connBoard + token row + section 12 release). M8a tiered
+pipeline (lists/sources.standard.txt + sources.max.txt, tiers.json, pruning, allowlist, must-resolve,
+manifest, license flags). M8b license remediation (Peter Lowe removed; lists/NOTICE.md +
+LICENSE-GPL-3.0.txt; code MIT, compiled blocklist data GPL-3.0) + format-drift guards (>=95% declared
+count, reject *. / +. wildcard drift, sample migrated URLs) + shared docs/firmware/lists/{standard,max}.
+BLOCKLIST: standard 222,415 domains = 1,779,336 B (16-byte header + 222,415 x 8); max 354,360 =
+2,834,896 B (8 MB boards only; 4 MB boards reject it). Manifest records distribution_license=GPL-3.0
+and corresponding_source per tier. Shared bins: docs/firmware/lists/{standard,max}/blocklist.bin.
 BOARD MATRIX (authoritative = partitions CSVs + docs/firmware/<id>/manifest.json):
  esp32c5 XIAO ESP32-C5 | 8M/8M PSRAM | native USB | boot 0x2000 | OTA | blocks 0x210000 (5.94MB) | SHIPPING+TESTED
  esp32   ESP32 Dev Module | 4M/no PSRAM | UART CP210x/CH340 | boot 0x1000 | single-app | blocks 0x1B0000
@@ -42,7 +48,7 @@ different subnets. Charge-only USB cables. Classic ESP32 needs CP210x/CH340 driv
 Native-USB boards need USB-CDC-on-boot for the console. No-PSRAM -> SRAM LRU fallback.
 BUILD/TEST: make test (host tests). tools/build_matrix.py emits per-board bins + manifests; DISCOVER
 FQBN option keys via `arduino-cli board list-options <fqbn>` (never hardcode from memory; fail loud on
-invalid keys). C5 regression guard: custom8 offsets + 512-entry cache + 87,677 + serial grammar
+invalid keys). C5 regression guard: custom8 offsets + 512-entry cache + 222,415 standard count + serial grammar
 unchanged; app.bin < 2MB.
 CONVENTIONS: commit msgs "Mx: ..." / "fix(web): ..."; secrets.h gitignored, never staged; .gitignore
 allows docs/*.css/js + docs/firmware/<id>/*.bin + manifest.json; never edit the site to hide a

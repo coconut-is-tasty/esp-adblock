@@ -80,9 +80,11 @@ sign-off. Flash any target from the live site:
 | `esp32s3` | `esp32s3` | 8 MB | 8 MB | native CDC | `0x0` | 2 | no | awaiting hardware sign-off |
 
 - **8 MB boards** (`esp32c5`, `esp32s3`) use `custom8.csv`: app 2 MB @0x10000,
-  `blocks` 5.94 MB @0x210000 (87,677-domain list), 512-entry PSRAM cache.
+  `blocks` 5.94 MB @0x210000 (222,415-domain standard list; the optional max
+  tier holds 354,360 domains in 2.83 MB), 512-entry PSRAM cache.
 - **4 MB boards** (`esp32`, `esp32c3`, `esp32c3o`, `esp32c6`) use `custom4.csv`:
-  single-app 1.625 MB @0x10000, `blocks` 2.31 MB @0x1B0000 (~303k capacity). No
+  single-app 1.625 MB @0x10000, `blocks` 2.31 MB @0x1B0000 (~303k capacity,
+  73.4% filled by the 222,415-domain standard list; max is rejected). No
   PSRAM ⇒ the DNS cache falls back to a 96-entry SRAM LRU (size follows the
   **actual detected** PSRAM at runtime).
 - **C3-OLED corrected panel (M7c):** the `esp32c3o` target drives a **0.42 inch
@@ -99,9 +101,12 @@ sign-off. Flash any target from the live site:
   the C3-OLED target for ESP32-C3), `connBoard`, and the token row. M7c corrected
   the C3-OLED panel to 72×40 (0.42 inch) and synced site/README strings.
 - Build all boards: `python3 tools/build_matrix.py` (or `--board <id>`) →
-  `release/<board>/` and `docs/firmware/<board>/manifest.json`; the web flasher
-  reads the manifest and auto-detects the chip after Connect. `build_matrix.py`
-  asserts partition-table fit, app slot fit, and blocklist capacity per board.
+  `docs/firmware/<board>/` + `manifest.json`; shared compiled tiers live in
+  `docs/firmware/lists/{standard,max}/blocklist.bin` and manifests reference
+  `../lists/standard/blocklist.bin`. The web flasher reads the manifest and
+  auto-detects the chip after Connect. `build_matrix.py` asserts
+  partition-table fit, app slot fit, and blocklist capacity per board; `release/`
+  holds the frozen v1.0.0 artifacts.
 
 ---
 
@@ -400,4 +405,8 @@ process, coding style, and blocklist-generator rules.
 
 ## 📜 License
 
-Released under the **MIT License** — see [LICENSE](LICENSE).
+Firmware and website code are released under the **MIT License** — see
+[LICENSE](LICENSE). Compiled blocklist assets (`docs/firmware/lists/`, `release/`)
+are **GPL-3.0** aggregated data from upstream Hagezi / OISD sources — see
+[lists/NOTICE.md](lists/NOTICE.md) and
+[lists/LICENSE-GPL-3.0.txt](lists/LICENSE-GPL-3.0.txt).

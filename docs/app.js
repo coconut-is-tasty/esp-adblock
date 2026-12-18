@@ -808,6 +808,23 @@
   }
 
   /* Multi-board definitions (M7) + manifest-driven flasher */
+  const STANDARD_BLOCKLIST_COUNT = "222,415";
+
+  function resolveFirmwarePath(boardId, file) {
+    const parts = ("firmware/" + boardId + "/" + file).split("/");
+    const out = [];
+    for (let i = 0; i < parts.length; i += 1) {
+      const part = parts[i];
+      if (!part || part === ".") continue;
+      if (part === "..") {
+        if (out.length > 0) out.pop();
+      } else {
+        out.push(part);
+      }
+    }
+    return out.join("/");
+  }
+
   const BOARDS = {
   esp32c5: { id:"esp32c5", label:"XIAO ESP32-C5", chip:"ESP32-C5", esptoolChip:"esp32c5",
     flash:"8 MB", psram:"8 MB", usb:"native USB", bootloader:"0x2000", cores:1, oled:false,
@@ -818,7 +835,7 @@
       {file:"partitions.bin",address:"0x8000",size:"3 KB",purpose:"Custom table needed for the blocks region"},
       {file:"boot_app0.bin",address:"0xE000",size:"8 KB",purpose:"otadata selector pointing at app0"},
       {file:"app.bin",address:"0x10000",size:"~1.06 MB",purpose:"ESP-Adblock M6 firmware image"},
-      {file:"blocklist.bin",address:"0x210000",size:"701 KB",purpose:"Compiled binary hash set (87,677 domains)"}]},
+      {file:"../lists/standard/blocklist.bin",address:"0x210000",size:"1.78 MB",purpose:"Compiled binary hash set (222,415 domains)"}]},
   esp32: { id:"esp32", label:"ESP32 Dev Module", chip:"ESP32", esptoolChip:"esp32",
     flash:"4 MB", psram:"no PSRAM", usb:"UART bridge (CP210x/CH340)", bootloader:"0x1000", cores:2,
     oled:false, ota:false, blocks:"4 MB layout", status:"awaiting sign-off",
@@ -827,7 +844,7 @@
       {file:"bootloader.bin",address:"0x1000",size:"~24 KB",purpose:"Second-stage ESP32 bootloader"},
       {file:"partitions.bin",address:"0x8000",size:"3 KB",purpose:"Single-app 4 MB partition table"},
       {file:"app.bin",address:"0x10000",size:"~1.02 MB",purpose:"ESP-Adblock M6 firmware image"},
-      {file:"blocklist.bin",address:"0x1B0000",size:"701 KB",purpose:"Compiled binary hash set (87,677 domains)"}]},
+      {file:"../lists/standard/blocklist.bin",address:"0x1B0000",size:"1.78 MB",purpose:"Compiled binary hash set (222,415 domains)"}]},
   esp32c3: { id:"esp32c3", label:"ESP32-C3 SuperMini", chip:"ESP32-C3", esptoolChip:"esp32c3",
     flash:"4 MB", psram:"no PSRAM", usb:"native USB", bootloader:"0x0", cores:1, oled:false,
     ota:false, blocks:"4 MB layout", status:"awaiting sign-off",
@@ -836,7 +853,7 @@
       {file:"bootloader.bin",address:"0x0",size:"~20 KB",purpose:"Second-stage ESP32-C3 bootloader"},
       {file:"partitions.bin",address:"0x8000",size:"3 KB",purpose:"Single-app 4 MB partition table"},
       {file:"app.bin",address:"0x10000",size:"~1.00 MB",purpose:"ESP-Adblock M6 firmware image"},
-      {file:"blocklist.bin",address:"0x1B0000",size:"701 KB",purpose:"Compiled binary hash set (87,677 domains)"}]},
+      {file:"../lists/standard/blocklist.bin",address:"0x1B0000",size:"1.78 MB",purpose:"Compiled binary hash set (222,415 domains)"}]},
   esp32c3o: { id:"esp32c3o", label:"ESP32-C3 SuperMini OLED", chip:"ESP32-C3", esptoolChip:"esp32c3",
     flash:"4 MB", psram:"no PSRAM", usb:"native USB", bootloader:"0x0", cores:1, oled:true,
     oledSpec:"SSD1306 72×40 (0.42 inch) · I2C 0x3C · SDA GPIO5 · SCL GPIO6",
@@ -846,7 +863,7 @@
       {file:"bootloader.bin",address:"0x0",size:"~20 KB",purpose:"Second-stage ESP32-C3 bootloader"},
       {file:"partitions.bin",address:"0x8000",size:"3 KB",purpose:"Single-app 4 MB partition table"},
       {file:"app.bin",address:"0x10000",size:"~1.01 MB",purpose:"ESP-Adblock M7 + 72×40 (0.42 inch) SSD1306 OLED firmware"},
-      {file:"blocklist.bin",address:"0x1B0000",size:"701 KB",purpose:"Compiled binary hash set (87,677 domains)"}]},
+      {file:"../lists/standard/blocklist.bin",address:"0x1B0000",size:"1.78 MB",purpose:"Compiled binary hash set (222,415 domains)"}]},
   esp32c6: { id:"esp32c6", label:"XIAO ESP32-C6", chip:"ESP32-C6", esptoolChip:"esp32c6",
     flash:"4 MB", psram:"no PSRAM", usb:"native USB", bootloader:"0x0", cores:1, oled:false,
     ota:false, blocks:"4 MB layout", status:"awaiting sign-off",
@@ -855,7 +872,7 @@
       {file:"bootloader.bin",address:"0x0",size:"~22 KB",purpose:"Second-stage ESP32-C6 bootloader"},
       {file:"partitions.bin",address:"0x8000",size:"3 KB",purpose:"Single-app 4 MB partition table"},
       {file:"app.bin",address:"0x10000",size:"~1.05 MB",purpose:"ESP-Adblock M6 firmware image"},
-      {file:"blocklist.bin",address:"0x1B0000",size:"701 KB",purpose:"Compiled binary hash set (87,677 domains)"}]},
+      {file:"../lists/standard/blocklist.bin",address:"0x1B0000",size:"1.78 MB",purpose:"Compiled binary hash set (222,415 domains)"}]},
   esp32s3: { id:"esp32s3", label:"ESP32-S3 Dev Module", chip:"ESP32-S3", esptoolChip:"esp32s3",
     flash:"8 MB", psram:"8 MB", usb:"native USB", bootloader:"0x0", cores:2, oled:false,
     ota:true, blocks:"5.94 MB", status:"awaiting sign-off",
@@ -865,7 +882,7 @@
       {file:"partitions.bin",address:"0x8000",size:"3 KB",purpose:"Custom table needed for the blocks region"},
       {file:"boot_app0.bin",address:"0xE000",size:"8 KB",purpose:"otadata selector pointing at app0"},
       {file:"app.bin",address:"0x10000",size:"~1.06 MB",purpose:"ESP-Adblock M6 firmware image"},
-      {file:"blocklist.bin",address:"0x210000",size:"701 KB",purpose:"Compiled binary hash set (87,677 domains)"}]}
+      {file:"../lists/standard/blocklist.bin",address:"0x210000",size:"1.78 MB",purpose:"Compiled binary hash set (222,415 domains)"}]}
 };
 
   const CHIP_FAMILY = {"ESP32":"esp32","ESP32-C3":"esp32c3","ESP32-C5":"esp32c5","ESP32-C6":"esp32c6","ESP32-S3":"esp32s3"};
@@ -962,24 +979,32 @@
 
 
     if (boardTableBody) {
-      boardTableBody.innerHTML = b.files.map((f) => (
-        "<tr>" +
-          "<td><code>" + escapeHtml(f.file) + "</code></td>" +
-          "<td><code>" + escapeHtml(f.address) + "</code></td>" +
-          "<td>" + escapeHtml(f.size) + "</td>" +
-          "<td>" + escapeHtml(f.purpose) + "</td>" +
-        "</tr>"
-      )).join("");
+      boardTableBody.innerHTML = b.files.map((f) => {
+        const baseName = f.file.split("/").pop();
+        const displayFile = f.file.indexOf("/") !== -1 ? baseName : f.file;
+        return (
+          "<tr>" +
+            "<td><code>" + escapeHtml(displayFile) + "</code></td>" +
+            "<td><code>" + escapeHtml(f.address) + "</code></td>" +
+            "<td>" + escapeHtml(f.size) + "</td>" +
+            "<td>" + escapeHtml(f.purpose) + "</td>" +
+          "</tr>"
+        );
+      }).join("");
     }
 
     if (boardDlGrid) {
       boardDlGrid.innerHTML = b.files.map((f) => {
-        const relPath = "firmware/" + b.id + "/" + f.file;
-        const meta = f.file === "blocklist.bin" ? f.address + " · " + f.size + " / 87,677" : f.address + " · " + f.size;
+        const relPath = resolveFirmwarePath(b.id, f.file);
+        const baseName = f.file.split("/").pop();
+        const label = f.file.indexOf("/") !== -1 ? baseName : relPath;
+        const meta = baseName === "blocklist.bin"
+          ? f.address + " · " + f.size + " / " + STANDARD_BLOCKLIST_COUNT
+          : f.address + " · " + f.size;
         return (
           '<a class="card dl-card" href="' + escapeHtml(relPath) + '" download>' +
             '<svg class="ico acc-ico" aria-hidden="true"><use href="#i-download"/></svg>' +
-            '<span class="mono dl-name">' + escapeHtml(relPath) + "</span>" +
+            '<span class="mono dl-name">' + escapeHtml(label) + "</span>" +
             '<span class="mono dl-meta">' + escapeHtml(meta) + "</span>" +
           "</a>"
         );
@@ -991,8 +1016,9 @@
       const lines = ["esptool --chip " + b.esptoolChip + " --baud 921600 write_flash -z \\"];
       b.files.forEach((f, idx) => {
         const pad = f.address.padEnd(8, " ");
+        const relPath = resolveFirmwarePath(b.id, f.file);
         const suffix = idx < b.files.length - 1 ? " \\" : "";
-        lines.push("  " + pad + " firmware/" + b.id + "/" + f.file + suffix);
+        lines.push("  " + pad + " " + relPath + suffix);
       });
       codeEl.textContent = lines.join("\n");
     }
@@ -1056,7 +1082,7 @@
     const fileArray = [];
     for (let i = 0; i < files.length; i += 1) {
       const f = files[i];
-      const relPath = "firmware/" + id + "/" + f.file;
+      const relPath = resolveFirmwarePath(id, f.file);
       const rawAddr = (f.offset !== undefined) ? f.offset : f.address;
       const addr = typeof rawAddr === "number" ? rawAddr : parseInt(rawAddr, 16);
       const res = await fetch(relPath, { cache: "no-store" });

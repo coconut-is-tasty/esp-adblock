@@ -20,6 +20,7 @@ data/
 blocklist.bin
 !docs/firmware/blocklist.bin
 !docs/firmware/*/blocklist.bin
+!docs/firmware/lists/*/*.bin
 
 # --- v1.0.0 release package (binaries + dated blocklist are published) ---
 !release/*.bin

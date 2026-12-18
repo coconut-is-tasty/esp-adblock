@@ -64,15 +64,18 @@ LOCAL_ONLY_NAMES = {
     "ip6-loopback",
 }
 
+MIN_DECLARED_RATIO = 0.95
+MIGRATED_URL_PATTERNS = (
+    re.compile(r"/wildcard/[^/]+-onlydomains\.txt$"),
+    re.compile(r"/domainswild2_[^/]+\.txt$"),
+)
+
 # Verified license metadata. Copyleft (GPL/AGPL) sources are flagged loudly in
 # reports and in lists/manifest.json and require human approval before shipping
 # a public release asset containing their domains.
+# NOTE: Peter Lowe's list was removed 2026-12-18 (non-commercial McRae license);
+# it is intentionally absent so any accidental re-enable is flagged unverified.
 LICENSE_INFO = {
-    "peterlowe.txt": {
-        "license": "Custom (McRae General Public License v4.r53; non-commercial)",
-        "license_url": "https://pgl.yoyo.org/license/",
-        "copyleft": False,
-    },
     "stevenblack.txt": {
         "license": "MIT",
         "license_url": "https://github.com/StevenBlack/hosts/blob/master/license.txt",
@@ -341,14 +344,51 @@ def parse_header_metadata(path: str):
     return version, declared, header_license
 
 
-def load_source_domains(path: str, fmt: str):
-    names = set()
-    rejected = 0
+def is_migrated_url(url: str) -> bool:
+    path = url.split("?", 1)[0]
+    return any(p.search(path) for p in MIGRATED_URL_PATTERNS)
+
+
+def first_non_comment_lines(path: str, limit: int = 20):
+    out = []
     with open(path, "r", encoding="utf-8", errors="replace") as f:
         for line in f:
             s = line.rstrip("\r\n").strip()
             if not s or s.startswith("#") or s.startswith("!"):
                 continue
+            out.append(s)
+            if len(out) >= limit:
+                break
+    return out
+
+
+def load_source_domains(path: str, fmt: str, source_label: str = None):
+    label = source_label or path
+    names = set()
+    rejected = 0
+
+    def fail_wildcard(lineno: int, text: str):
+        raise BlocklistError(
+            "format drift in %s:%d: normalized line starts with %r (expected "
+            "bare domain, got %r)" %
+            (label, lineno,
+             text[:2], text[:80]))
+
+    with open(path, "r", encoding="utf-8", errors="replace") as f:
+        for lineno, line in enumerate(f, 1):
+            s = line.rstrip("\r\n").strip()
+            if not s or s.startswith("#") or s.startswith("!"):
+                continue
+            # Guard against wildcard-format drift (e.g. upstream switching a
+            # migrated bare-domain endpoint to "*.example.com" or "+.example.com").
+            if s.startswith("*.") or s.startswith("+."):
+                fail_wildcard(lineno, s)
+            if fmt == "hosts":
+                parts = s.split()
+                if len(parts) >= 2 and (
+                        parts[1].startswith("*.") or
+                        parts[1].startswith("+.")):
+                    fail_wildcard(lineno, parts[1])
             d = parse_record(line, fmt)
             if d:
                 names.add(d)
@@ -561,9 +601,20 @@ def build_tier(args):
     for src in sources:
         cache_path, mode = ensure_cache(
             src, cache_dir, args.offline, args.refresh, args.insecure)
-        domains, rejected = load_source_domains(cache_path, src["format"])
+        domains, rejected = load_source_domains(
+            cache_path, src["format"], src["cache_file"])
         ver, declared, header_license = parse_header_metadata(cache_path)
+        if declared is not None and len(domains) < MIN_DECLARED_RATIO * declared:
+            raise BlocklistError(
+                "format drift in %s: parsed %d domains < %.0f%% of declared "
+                "header count %d (minimum %.1f); upstream format may have "
+                "changed" %
+                (src["cache_file"], len(domains),
+                 MIN_DECLARED_RATIO * 100, declared,
+                 MIN_DECLARED_RATIO * declared))
         lic, lic_url, copyleft = license_for(src["cache_file"], header_license)
+        migrated = is_migrated_url(src["url"])
+        sample = first_non_comment_lines(cache_path, 20) if migrated else []
         rec = dict(src)
         rec.update({
             "domains": domains,
@@ -579,12 +630,17 @@ def build_tier(args):
             "contributed_unique": 0,
             "status": "used",
             "cache_mode": mode,
+            "migrated_url": migrated,
+            "sample_lines": sample,
         })
         records.append(rec)
-        print("[parse] %-22s %-7s %7d valid %3d rejected  version=%s declared=%s" %
+        ratio = ("%.1f%%" % (100.0 * len(domains) / declared)
+                 if declared else "-")
+        print("[parse] %-22s %-7s parsed=%7d rejected=%3d declared=%-8s "
+              "ratio=%-6s version=%s" %
               (src["cache_file"], mode, len(domains), rejected,
-               ver if ver is not None else "-",
-               declared if declared is not None else "-"))
+               declared if declared is not None else "-", ratio,
+               ver if ver is not None else "-"))
 
     result = compute_tier(args.tier, cfg, records, allow, must)
     final_domains = result["final_domains"]
@@ -605,7 +661,7 @@ def build_tier(args):
             pass
 
     def source_entry(r):
-        return {
+        entry = {
             "name": r["name"],
             "url": r["url"],
             "cache_file": r["cache_file"],
@@ -620,6 +676,10 @@ def build_tier(args):
             "copyleft": r["copyleft"],
             "status": r["status"],
         }
+        if r.get("migrated_url"):
+            entry["migrated_url"] = True
+            entry["sample_lines"] = list(r.get("sample_lines", []))
+        return entry
 
     all_records = list(records)
     lic_flags = []
@@ -644,6 +704,29 @@ def build_tier(args):
     except ValueError:
         rel_bin = out_path
 
+    active = result["active"]
+    corresponding_source = {
+        "build_recipe": (
+            "python3 tools/make_blocklist.py --tier %s --prefer-cache "
+            "--sources lists/sources.%s.txt --tiers-file lists/tiers.json "
+            "--allowlist lists/allowlist.txt --must-resolve "
+            "lists/must_resolve.txt --out data/blocklist-%s.bin" %
+            (args.tier, args.tier, args.tier)),
+        "source_urls": [r["url"] for r in active],
+        "source_sha256": {r["cache_file"]: r["sha256"] for r in active},
+        "sources": [{
+            "name": r["name"],
+            "url": r["url"],
+            "cache_file": r["cache_file"],
+            "sha256": r["sha256"],
+            "bytes": r["bytes"],
+            "license": r["license"],
+            "license_url": r["license_url"],
+        } for r in active],
+        "notice": "lists/NOTICE.md",
+        "license": "lists/LICENSE-GPL-3.0.txt",
+    }
+
     entry = {
         "tier": args.tier,
         "target": cfg["target"],
@@ -664,6 +747,8 @@ def build_tier(args):
         "dropped_sources": [r["cache_file"] for r in result["dropped"]],
         "sources": [source_entry(r) for r in all_records],
         "license_flags": lic_flags,
+        "distribution_license": "GPL-3.0",
+        "corresponding_source": corresponding_source,
         "warnings": result["warnings"],
     }
     manifest["tiers"][args.tier] = entry
@@ -686,6 +771,7 @@ def build_tier(args):
           (bin_bytes, result["final_count"], expected,
            "OK" if bin_bytes == expected else "MISMATCH"))
     print("wrote %s  sha256=%s" % (rel_bin, bin_sha))
+    print("distribution license: GPL-3.0 (compiled data; see lists/NOTICE.md)")
 
     print("\n[source provenance]")
     for r in all_records:
@@ -703,8 +789,8 @@ def build_tier(args):
         print("\n[license flags]")
         for f in lic_flags:
             if f["copyleft"] is True:
-                print("  FLAG: %s is %s (COPYLEFT) — approval required before "
-                      "shipping in a public release asset (%s)" %
+                print("  FLAG: %s is %s (COPYLEFT) — compiled asset "
+                      "distributed as GPL-3.0 data (see lists/NOTICE.md; %s)" %
                       (f["cache_file"], f["license"], f["license_url"]))
             else:
                 print("  FLAG: %s license unverified (%s)" %

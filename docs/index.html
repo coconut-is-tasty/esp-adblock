@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>ESP-Adblock — Network-Wide DNS Sinkhole on an ESP32 · v1.0.0 (multi-board M7)</title>
-  <meta name="description" content="Open-source DNS-sinkhole ad-blocker across six ESP32 boards (XIAO ESP32-C5 flagship). In-browser Web Serial flasher, USB serial console, runtime Wi-Fi provisioning, per-device upload token, and a canary-excluded 87,677-domain blocklist.">
+  <meta name="description" content="Open-source DNS-sinkhole ad-blocker across six ESP32 boards (XIAO ESP32-C5 flagship). In-browser Web Serial flasher, USB serial console, runtime Wi-Fi provisioning, per-device upload token, and a canary-excluded 222,415-domain blocklist.">
   <meta name="theme-color" content="#060b09">
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23060b09'/%3E%3Cpath d='M16 4 6 8.2v7.3c0 6.3 4.3 11.4 10 12.5 5.7-1.1 10-6.2 10-12.5V8.2L16 4Z' fill='%230d1712' stroke='%233ce081' stroke-width='2.2' stroke-linejoin='round'/%3E%3Cpath d='M11.5 16.2 14.6 19.3 20.8 13' fill='none' stroke='%233fc6ea' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="styles.css">
@@ -116,7 +116,7 @@
           <span class="badge"><svg class="ico" aria-hidden="true"><use href="#i-chip"/></svg>ESP32 family · 6 boards</span>
           <span class="badge"><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg>XIAO C5 flagship · $7</span>
           <span class="badge"><svg class="ico" aria-hidden="true"><use href="#i-bolt"/></svg>No Raspberry Pi</span>
-          <span class="badge"><svg class="ico" aria-hidden="true"><use href="#i-shield"/></svg>87,677 domains</span>
+          <span class="badge"><svg class="ico" aria-hidden="true"><use href="#i-shield"/></svg>222,415 domains</span>
           <span class="badge"><svg class="ico" aria-hidden="true"><use href="#i-layers"/></svg>8 MB PSRAM (8 MB boards)</span>
         </div>
 
@@ -188,7 +188,7 @@
         <section class="sec reveal" id="how-it-works" style="--acc:var(--g)">
           <p class="eyebrow mono">// 01 · HOW IT WORKS</p>
           <h2>DNS sinkhole in three hops</h2>
-          <p class="lead">Every phone, laptop, TV, and smart plug asks DNS for an IP address before opening a connection. ESP-Adblock answers 87,677 known ad and tracker domains with <code>0.0.0.0</code> / <code>::</code> so ads never load; everything else is forwarded to <code>1.1.1.1</code> and cached.</p>
+          <p class="lead">Every phone, laptop, TV, and smart plug asks DNS for an IP address before opening a connection. ESP-Adblock answers 222,415 known ad and tracker domains with <code>0.0.0.0</code> / <code>::</code> so ads never load; everything else is forwarded to <code>1.1.1.1</code> and cached.</p>
 
           <div class="grid-3">
             <article class="card step-card">
@@ -246,7 +246,7 @@
               <div class="card spec-item">
                 <span class="mono spec-k">Flash</span>
                 <strong class="spec-v">4 MB / 8 MB</strong>
-                <span class="spec-d">Holds firmware + the full 87,677-domain memory-mapped blocklist</span>
+                <span class="spec-d">Holds firmware + the full 222,415-domain memory-mapped blocklist</span>
               </div>
               <div class="card spec-item">
                 <span class="mono spec-k">USB</span>
@@ -358,7 +358,7 @@
         <section class="sec reveal" id="flash" style="--acc:var(--g)">
           <p class="eyebrow mono">// 03 · FLASH FIRMWARE</p>
           <h2>Flash from this browser tab</h2>
-          <p class="lead">The browser fetches the selected board's manifest and writes firmware images plus the 87,677-domain blocklist directly over Web Serial — works in recent Chrome, Edge, Brave, Opera, and Firefox builds with Web Serial support.</p>
+          <p class="lead">The browser fetches the selected board's manifest and writes firmware images plus the 222,415-domain blocklist directly over Web Serial — works in recent Chrome, Edge, Brave, Opera, and Firefox builds with Web Serial support.</p>
 
           <div class="card toolcard" id="flasherCard">
             <div class="toolcard-head">
@@ -454,8 +454,8 @@
                 <tr>
                   <td><code>blocklist.bin</code></td>
                   <td><code>0x210000</code></td>
-                  <td>701 KB</td>
-                  <td>Compiled binary hash set (87,677 domains)</td>
+                  <td>1.78 MB</td>
+                  <td>Compiled binary hash set (222,415 domains)</td>
                 </tr>
               </tbody>
             </table>
@@ -474,7 +474,7 @@
   0x8000   firmware/esp32c5/partitions.bin \
   0xE000   firmware/esp32c5/boot_app0.bin \
   0x10000  firmware/esp32c5/app.bin \
-  0x210000 firmware/esp32c5/blocklist.bin</code></pre>
+  0x210000 firmware/lists/standard/blocklist.bin</code></pre>
           </div>
 
           <div class="dl-grid" id="boardDlGrid">
@@ -498,10 +498,10 @@
               <span class="mono dl-name">firmware/esp32c5/app.bin</span>
               <span class="mono dl-meta">0x10000 · ~1.06 MB</span>
             </a>
-            <a class="card dl-card" href="firmware/esp32c5/blocklist.bin" download>
+            <a class="card dl-card" href="firmware/lists/standard/blocklist.bin" download>
               <svg class="ico acc-ico" aria-hidden="true"><use href="#i-download"/></svg>
-              <span class="mono dl-name">firmware/esp32c5/blocklist.bin</span>
-              <span class="mono dl-meta">0x210000 · 701 KB / 87,677</span>
+              <span class="mono dl-name">blocklist.bin</span>
+              <span class="mono dl-meta">0x210000 · 1.78 MB / 222,415</span>
             </a>
           </div>
 
@@ -769,7 +769,7 @@
   "blocked": 1194,
   "forwarded": 3024,
   "cached": 1872,
-  "blocklist": 87677,
+  "blocklist": 222415,
   "heap_free": 182440,
   "uptime_ms": 8641200
 }</code></pre>
@@ -783,10 +783,46 @@
                 <span>Copy</span>
               </button>
             </div>
-            <pre><code>python3 tools/make_blocklist.py --fetch --exclude tools/canaries.txt
-curl -X POST --data-binary @data/stevenblack_hosts.bin \
+            <pre><code>python3 tools/make_blocklist.py --tier standard --prefer-cache
+curl -X POST --data-binary @data/blocklist-standard.bin \
   -H 'X-Blocklist-Token: &lt;your-per-device-token&gt;' \
   http://&lt;ip&gt;:8080/upload</code></pre>
+          </div>
+
+          <h3 id="blocklist-tiers">Blocklist tiers</h3>
+          <!-- Blocklist binary assets are GPL-3.0 aggregated data; see firmware/lists/NOTICE.md -->
+          <p class="lead">Two compiled ESPH tiers are published beside their license notices. The standard tier is the default flashed on every board; the max tier is optional and only fits 8 MB boards.</p>
+          <div class="dl-grid">
+            <a class="card dl-card" href="firmware/lists/standard/blocklist.bin" download>
+              <svg class="ico acc-ico" aria-hidden="true"><use href="#i-download"/></svg>
+              <span class="mono dl-name">standard/blocklist.bin</span>
+              <span class="mono dl-meta">222,415 domains · 1.78 MB · fits 4 MB + 8 MB boards</span>
+            </a>
+            <a class="card dl-card" href="firmware/lists/max/blocklist.bin" download>
+              <svg class="ico acc-ico" aria-hidden="true"><use href="#i-download"/></svg>
+              <span class="mono dl-name">max/blocklist.bin</span>
+              <span class="mono dl-meta">354,360 domains · 2.83 MB · 8 MB boards only</span>
+            </a>
+          </div>
+          <p class="footnote">blocklist data: GPL-3.0 (upstream Hagezi / OISD) · <a href="firmware/lists/NOTICE.md">NOTICE.md</a> · <a href="firmware/lists/LICENSE-GPL-3.0.txt">GPL-3.0 license text</a></p>
+
+          <div class="callout callout-amber">
+            <svg class="ico" aria-hidden="true"><use href="#i-alert"/></svg>
+            <div>
+              <strong>Max does NOT fit 4 MB boards:</strong> the 4 MB boards reserve 2.31 MB for <code>blocks</code> at <code>0x1B0000</code>, while the max tier is 2.83 MB and will be rejected. Max is only for 8 MB boards (C5/S3) with the 5.94 MB <code>blocks</code> partition.
+            </div>
+          </div>
+
+          <p class="footnote">Download <code>firmware/lists/max/blocklist.bin</code> as <code>blocklist-max.bin</code>, then upload from an 8 MB board's LAN:</p>
+          <div class="code-card">
+            <div class="code-head mono">
+              <span>upload max tier · 8 MB boards only</span>
+              <button class="copy-btn" type="button" data-copy>
+                <svg class="ico" aria-hidden="true"><use href="#i-copy"/></svg>
+                <span>Copy</span>
+              </button>
+            </div>
+            <pre><code>curl -X POST --data-binary @blocklist-max.bin -H 'X-Blocklist-Token: &lt;your-per-device-token&gt;' http://&lt;board-ip&gt;:8080/upload</code></pre>
           </div>
 
           <p class="footnote">Running <code>STATS</code> over serial returns the exact same counters as <code>/stats</code>. During <code>/upload</code>, the new binary swaps behind the lookup mutex so DNS keeps serving uninterrupted. The upload token is per-device (generated on first boot, stored in NVS, manageable via <code>TOKEN_GET</code> / <code>TOKEN_SET</code> or the setup portal), and the old baked default is rejected.</p>
@@ -835,7 +871,7 @@ curl -X POST --data-binary @data/stevenblack_hosts.bin \
               <svg class="ico acc-ico" aria-hidden="true"><use href="#i-wrench"/></svg>
               <div>
                 <h3>Exclude canaries + re-upload</h3>
-                <p>Run <code>python3 tools/make_blocklist.py --fetch --exclude tools/canaries.txt</code> and push over <code>/upload</code> with your per-device token. The shipped default already excludes 2 canaries (87,677 domains) — see <a href="https://github.com/coconut-is-tasty/esp-adblock/blob/main/docs/CANARIES.md" target="_blank" rel="noopener noreferrer"><code>docs/CANARIES.md</code></a>.</p>
+                <p>Run <code>python3 tools/make_blocklist.py --tier standard --prefer-cache</code> (allowlist in <code>lists/allowlist.txt</code>) and push over <code>/upload</code> with your per-device token. The shipped standard default already excludes the canaries (222,415 domains) — see <a href="https://github.com/coconut-is-tasty/esp-adblock/blob/main/docs/CANARIES.md" target="_blank" rel="noopener noreferrer"><code>docs/CANARIES.md</code></a>.</p>
               </div>
             </article>
             <article class="card compact-card">
@@ -858,7 +894,7 @@ curl -X POST --data-binary @data/stevenblack_hosts.bin \
         <section class="sec reveal" id="internals" style="--acc:var(--v)">
           <p class="eyebrow mono">// 09 · INTERNALS</p>
           <h2>Partition layout and runtime design</h2>
-          <p class="lead">Custom partitions carve out a dedicated 5.94 MB memory-mapped <code>blocks</code> region so 87,677 domains stay in flash instead of eating heap.</p>
+          <p class="lead">Custom partitions carve out a dedicated 5.94 MB memory-mapped <code>blocks</code> region so 222,415 domains stay in flash instead of eating heap.</p>
 
           <div class="card flashmap-card">
             <div class="flashmap-bar mono" aria-label="8 MB flash partition layout">
@@ -914,7 +950,7 @@ curl -X POST --data-binary @data/stevenblack_hosts.bin \
             <pre><code>[boot] esp-adblock M6 (protocol v1)
 [cfg] per-device upload token ready (NVS)
 [psram] 8388608 B detected; cache allocated 512 x 536 B (274 KB)
-[blocks] mmap @ 0x210000 ok: 87677 domains (701 KB)
+[blocks] mmap @ 0x210000 ok: 222415 domains (1.78 MB)
 [wifi] EVENT wifi_connected ip=192.168.1.53 mode=static rssi=-54
 [dns] listening on udp/:53 and tcp/:53 -> upstream 1.1.1.1:53
 [http] control server listening on :8080 (/stats, /upload, /reset-wifi)</code></pre>
@@ -1009,6 +1045,10 @@ curl -X POST --data-binary @data/stevenblack_hosts.bin \
               <p>The SSD1306 72×40 (0.42 inch) screen — I2C 0x3C · SDA GPIO5 · SCL GPIO6 — displays the board's IP address, blocked count and query count; if blank, verify I2C wiring and that the <code>esp32c3o</code> build was flashed.</p>
             </details>
             <details class="acc-item">
+              <summary><span>A site broke after switching to max</span></summary>
+              <p>Max is a much larger list and can block a domain a site needs. Re-upload the standard tier (<code>firmware/lists/standard/blocklist.bin</code>) with your per-device token, or add the broken domain to <code>lists/allowlist.txt</code> and rebuild with <code>python3 tools/make_blocklist.py --tier max --prefer-cache</code> before uploading again.</p>
+            </details>
+            <details class="acc-item">
               <summary><span>Wrong bootloader offset / chip mismatch</span></summary>
               <p>The flasher autodetects the connected chip family and switches targets automatically; if it doesn't, select the matching board manually in §03.</p>
             </details>
@@ -1078,11 +1118,12 @@ curl -X POST --data-binary @data/stevenblack_hosts.bin \
           <a href="https://github.com/coconut-is-tasty/esp-adblock/blob/main/CONTRIBUTING.md" target="_blank" rel="noopener noreferrer">CONTRIBUTING.md</a>
           <a href="https://github.com/coconut-is-tasty/esp-adblock/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">LICENSE</a>
           <a href="https://github.com/coconut-is-tasty/esp-adblock/blob/main/docs/SERIAL_PROTOCOL.md" target="_blank" rel="noopener noreferrer">SERIAL_PROTOCOL.md</a>
+          <a href="firmware/lists/NOTICE.md">Blocklist NOTICE</a>
           <a href="https://github.com/coconut-is-tasty/esp-adblock/releases/tag/v1.0.0" target="_blank" rel="noopener noreferrer">Release v1.0.0</a>
           <a href="https://github.com/coconut-is-tasty/esp-adblock/releases" target="_blank" rel="noopener noreferrer">All releases</a>
         </div>
       </div>
-      <p class="footer-credit mono">MIT Licensed · built by coconut-is-tasty</p>
+      <p class="footer-credit mono">MIT code · GPL-3.0 blocklist data · built by coconut-is-tasty</p>
     </div>
   </footer>
 

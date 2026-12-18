@@ -10,8 +10,10 @@ For each board it:
   2. Compiles with the right PartitionScheme (custom8 for 8M, custom4 for 4M),
      USB-CDC-on-boot for native-USB boards, and -DESPBOARD_ID=<id>.
   3. Asserts the partition table fits the flash and the app fits its slot.
-  4. Writes release/<boardid>/ and docs/firmware/<boardid>/ with the flashable
-     bins + manifest.json (offsets read back from that board's CSV).
+  4. Writes docs/firmware/<boardid>/ with the flashable bins + manifest.json
+     (offsets read back from that board's CSV). The shared standard blocklist is
+     referenced as ../lists/standard/blocklist.bin; release/ holds the frozen
+     v1.0.0 artifacts and is not touched.
 
 Usage:  python3 tools/build_matrix.py [--board <id>] [--cli <arduino-cli>]
 """
@@ -220,8 +222,13 @@ def build_one(cli, b, blocklist_path):
             flash_files.append({"offset": hex(ota_row["offset"]), "file": "boot_app0.bin"})
         flash_files.append({"offset": hex(app_off), "file": "app.bin"})
         if with_blocklist:
-            shutil.copyfile(blocklist_path, os.path.join(d, "blocklist.bin"))
-            flash_files.append({"offset": hex(blocks_row["offset"]), "file": "blocklist.bin"})
+            old_block = os.path.join(d, "blocklist.bin")
+            if os.path.exists(old_block):
+                os.remove(old_block)
+            flash_files.append({
+                "address": hex(blocks_row["offset"]),
+                "file": "../lists/standard/blocklist.bin",
+            })
         manifest = {
             "board": b["id"], "chip": b["chip"], "fqbn": fqbn,
             "flash_mb": b["flash_mb"], "psram": b["psram"],
@@ -236,8 +243,7 @@ def build_one(cli, b, blocklist_path):
             json.dump(manifest, f, indent=2)
         return manifest
 
-    manifest = emit(os.path.join(REPO, "release"), True)
-    emit(os.path.join(REPO, "docs", "firmware"), True)
+    manifest = emit(os.path.join(REPO, "docs", "firmware"), True)
     print("  app=%d B  slot=%d B  (%.1f%% of slot)  csv=%s (%s)" %
           (app_size, slot, 100.0 * app_size / slot, b["csv"],
            "OTA" if has_ota else "single-app"))
@@ -247,14 +253,16 @@ def build_one(cli, b, blocklist_path):
     print("  offsets: boot=0x%X parts=0x8000 app=0x%X blocks=0x%X" %
           (boot_off, app_off, blocks_row["offset"]))
     return {"id": b["id"], "app": app_size, "slot": slot, "csv": b["csv"],
-            "offsets": {f["file"]: f["offset"] for f in manifest["flash_files"]}}
+            "offsets": {f["file"]: f.get("offset", f.get("address"))
+                        for f in manifest["flash_files"]}}
 
 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--cli", default=DEFAULT_CLI)
     ap.add_argument("--board", default=None, help="build only this board id")
-    ap.add_argument("--blocklist", default=os.path.join(REPO, "blocklist.bin"))
+    ap.add_argument("--blocklist", default=os.path.join(
+        REPO, "docs", "firmware", "lists", "standard", "blocklist.bin"))
     args = ap.parse_args()
 
     if not os.path.exists(args.blocklist):
