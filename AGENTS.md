@@ -98,12 +98,28 @@ below). Other boards not yet owned.
   4 MB max rejection, bad magic/version/count mismatch/over-capacity, board `blocks_bytes`).
   `python3 tools/build_matrix.py` rebuilt all six bins/manifests; flash offsets, partition CSVs,
   PSRAM/SRAM cache sizing, DNS lookup path, serial grammar, and token auth unchanged.
-- New `app_bytes`: esp32c5 1,061,167; esp32 937,732; esp32c3 1,012,409; esp32c3o 1,039,403;
-  esp32c6 999,128; esp32s3 918,533. Site `BOARDS` app labels updated; section 12 + `release/` untouched.
+- Rebuilt after PSRAM build-define fix: `app_bytes`: esp32c5 1,066,607; esp32 938,928;
+  esp32c3 1,013,927; esp32c3o 1,040,925; esp32c6 1,000,646; esp32s3 922,731. Site `BOARDS`
+  app labels updated; section 12 + `release/` untouched.
 - Hardware bench pending on the desk C5: flash new `app.bin`, confirm `STATS blocklist=222415`,
   standard/max upload with per-device token, measure DNS pause duration, bad-header 400 (old list
   still serving), old baked token 401, and later 4 MB-board max → 413 naming 2,424,832 B.
   Never commit or print the board's NVS token.
+
+### M8c PSRAM + TWDT fix (verified desk C5)
+
+- Root cause of `[psram] NOT FOUND`: `build_matrix.py` passed `--build-property
+  build.defines=-DESPBOARD_ID=<id>`, overriding the board menu's `build.defines=-DBOARD_HAS_PSRAM`
+  for `PSRAM=enabled` C5/S3 builds. Now injects `-DESPBOARD_ID`/`-DESPBOARD_OLED` via
+  `compiler.{c,cpp}.extra_flags`, leaves board menu defines intact, requires the PSRAM menu option
+  when specified (no silent skip), and asserts `-DBOARD_HAS_PSRAM` presence/absence per board from
+  `compile_commands.json`.
+- TWDT: C5/S3 libs default `CONFIG_ESP_TASK_WDT_INIT=y`, so calling `esp_task_wdt_init()` in
+  `setup()` logged already-initialized. Now uses `esp_task_wdt_reconfigure()` when TWDT is already
+  running, else `init`, and subscribes loop once.
+- Desk C5 reflashed with rebuilt `app.bin`: `[psram] boot: heap_caps total=8388608 B (8.0 MB)`,
+  `[cache] 512 entries x 544 B = 278528 B in PSRAM`, heap 147,904 B, `psram_free=8103216`,
+  `blocklist=222415`, no TWDT error.
 
 ## Verified baseline (Step 0, 2026-12-18)
 

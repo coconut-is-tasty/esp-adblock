@@ -237,14 +237,25 @@ void setup() {
   if (admin_http_init() != 0)
     Serial.println("[http] init FAILED");
 
-  /* Task watchdog: reset if loop() stalls > WDT_TIMEOUT_S (IDF 5.x config API).
-   */
+  /* Task watchdog: IDF may already have initialized TWDT at boot
+   * (CONFIG_ESP_TASK_WDT_INIT); reconfigure instead of re-initializing, then
+   * subscribe the loop task once. */
   esp_task_wdt_config_t wdt_cfg = {};
   wdt_cfg.timeout_ms = WDT_TIMEOUT_S * 1000;
   wdt_cfg.idle_core_mask = 0;
   wdt_cfg.trigger_panic = true;
-  esp_task_wdt_init(&wdt_cfg);
-  esp_task_wdt_add(NULL); /* subscribe the current (loop) task */
+  esp_err_t wdt_st = esp_task_wdt_status(NULL);
+  esp_err_t wdt_err = (wdt_st == ESP_ERR_INVALID_STATE)
+                          ? esp_task_wdt_init(&wdt_cfg)
+                          : esp_task_wdt_reconfigure(&wdt_cfg);
+  if (wdt_err != ESP_OK) {
+    Serial.printf("[wdt] config FAILED: %s\n", esp_err_to_name(wdt_err));
+  } else if (wdt_st != ESP_OK) {
+    wdt_err = esp_task_wdt_add(NULL); /* subscribe the current (loop) task */
+    if (wdt_err != ESP_OK) {
+      Serial.printf("[wdt] subscribe FAILED: %s\n", esp_err_to_name(wdt_err));
+    }
+  }
 #if defined(ESPBOARD_OLED)
   {
     const board_spec *bs = board_selected();

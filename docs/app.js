@@ -834,7 +834,7 @@
       {file:"bootloader.bin",address:"0x2000",size:"~22 KB",purpose:"Second-stage ESP32-C5 bootloader"},
       {file:"partitions.bin",address:"0x8000",size:"3 KB",purpose:"Custom table needed for the blocks region"},
       {file:"boot_app0.bin",address:"0xE000",size:"8 KB",purpose:"otadata selector pointing at app0"},
-      {file:"app.bin",address:"0x10000",size:"~1.06 MB",purpose:"ESP-Adblock M8c firmware image"},
+      {file:"app.bin",address:"0x10000",size:"~1.07 MB",purpose:"ESP-Adblock M8c firmware image"},
       {file:"../lists/standard/blocklist.bin",address:"0x210000",size:"1.78 MB",purpose:"Compiled binary hash set (222,415 domains)"}]},
   esp32: { id:"esp32", label:"ESP32 Dev Module", chip:"ESP32", esptoolChip:"esp32",
     flash:"4 MB", psram:"no PSRAM", usb:"UART bridge (CP210x/CH340)", bootloader:"0x1000", cores:2,

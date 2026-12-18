@@ -100,8 +100,10 @@ def build_fqbn(base, opts, flash_mb, usb_native, part_key, psram):
         cdc = pick(opts, "CDCOnBoot", "cdc", required=False)
         if cdc:
             options.append("CDCOnBoot=cdc")
-    # PSRAM if the board offers it
-    if psram is not None and "PSRAM" in opts:
+    # PSRAM is a required option whenever the matrix specifies a mode. Never
+    # silently skip it when the key is missing (that hid the M8 C5/S3 PSRAM-off
+    # regression). No-PSRAM boards with psram=None simply have no such menu.
+    if psram is not None:
         pick(opts, "PSRAM", psram)
         options.append("PSRAM=" + psram)
     return base + ":" + ",".join(options)
@@ -140,7 +142,9 @@ def build_one(cli, b, blocklist_path):
                       b["partitions_key"], b["psram"])
     print("  FQBN:", fqbn)
 
-    # extra -D flags for the compile
+    # Extra -D flags for the compile. Use compiler.{c,cpp}.extra_flags rather
+    # than overriding build.defines: a build.defines override clobbers board
+    # menu defines such as PSRAM=enabled -> -DBOARD_HAS_PSRAM on C5/S3.
     defs = "-DESPBOARD_ID=%s" % b["id"]
     if b["oled"]:
         defs += " -DESPBOARD_OLED=1"
@@ -151,13 +155,38 @@ def build_one(cli, b, blocklist_path):
     os.makedirs(outdir, exist_ok=True)
     cmd = [cli, "compile", "--fqbn", fqbn, "--output-dir", outdir,
            "--build-path", buildpath,
-           "--build-property", "build.defines=" + defs, REPO]
+           "--build-property", "compiler.cpp.extra_flags=" + defs,
+           "--build-property", "compiler.c.extra_flags=" + defs,
+           REPO]
     out = run(cmd)
     m = re.search(r"Sketch uses (\d+) bytes", out)
     if not m:
         print(out[-2000:])
         raise SystemExit("FAIL: could not parse app size for " + b["id"])
     app_size = int(m.group(1))
+
+    # Assert the compiler actually received the board-menu PSRAM define (or
+    # its absence on no-PSRAM boards). This catches build-property clobbers.
+    cc_path = os.path.join(buildpath, "compile_commands.json")
+    if not os.path.exists(cc_path):
+        raise SystemExit("FAIL: compile_commands.json missing for " + b["id"])
+    cc = json.load(open(cc_path, encoding="utf-8"))
+    flags = set()
+    for e in cc:
+        args = e.get("arguments")
+        if not args and e.get("command"):
+            args = e["command"].split()
+        flags.update(args or [])
+    want_psram = b["psram"] in ("enabled", "opi")
+    has_psram = "-DBOARD_HAS_PSRAM" in flags
+    if want_psram and not has_psram:
+        raise SystemExit("FAIL: %s FQBN %s requested PSRAM=%s but compiler flags lack "
+                         "-DBOARD_HAS_PSRAM" % (b["id"], fqbn, b["psram"]))
+    if not want_psram and has_psram:
+        raise SystemExit("FAIL: %s is a no-PSRAM board but compiler flags contain "
+                         "-DBOARD_HAS_PSRAM" % b["id"])
+    if "-DESPBOARD_ID=%s" % b["id"] not in flags:
+        raise SystemExit("FAIL: %s compiler flags lack -DESPBOARD_ID" % b["id"])
 
     # locate outputs
     files = os.listdir(outdir)
