@@ -23,7 +23,7 @@ typedef enum {
     BOARD_ESP32C5,   /* XIAO ESP32-C5  8M flash, 8M PSRAM, native USB, bl 0x2000 */
     BOARD_ESP32,     /* classic ESP32  4M flash, no PSRAM,  UART bridge, bl 0x1000 */
     BOARD_ESP32C3,   /* ESP32-C3       4M flash, no PSRAM,  native USB, bl 0x0 */
-    BOARD_ESP32C3O,  /* ESP32-C3 + SSD1306 OLED on I2C (same silicon as c3) */
+    BOARD_ESP32C3O,  /* ESP32-C3 + 0.42" 72x40 SSD1306 OLED (same silicon as c3) */
     BOARD_ESP32C6,   /* XIAO ESP32-C6  4M flash, no PSRAM,  native USB, bl 0x0 */
     BOARD_ESP32S3,   /* ESP32-S3       8M flash, 8M PSRAM,  native USB, bl 0x0 */
 } board_id;
@@ -36,6 +36,9 @@ typedef struct {
     bool oled_present;      /* true only for esp32c3o */
     int8_t oled_sda;        /* I2C SDA pin (esp32c3o), -1 if unused */
     int8_t oled_scl;        /* I2C SCL pin (esp32c3o), -1 if unused */
+    uint8_t oled_i2c_addr;  /* 7-bit I2C address (0x3C on esp32c3o) */
+    uint16_t oled_width;    /* panel width in pixels (72 on esp32c3o) */
+    uint16_t oled_height;   /* panel height in pixels, multiple of 8 (40 on esp32c3o) */
     int8_t btn_pin;         /* BOOT button GPIO */
     int8_t led_pin;         /* onboard LED GPIO, -1 if none */
     uint32_t bootloader_offset; /* flash offset of the bootloader (0x2000/0x1000/0x0) */

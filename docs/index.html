@@ -303,7 +303,7 @@
                   <td><code>ESP32-C3</code></td>
                   <td>4 MB / no PSRAM</td>
                   <td>Native USB · <code>0x0</code></td>
-                  <td>1 core · SSD1306 128×64 I2C</td>
+                  <td>1 core · SSD1306 72×40 (0.42 inch)<br>I2C 0x3C · SDA GPIO5 · SCL GPIO6</td>
                   <td>Single-app · 4 MB layout</td>
                   <td><span class="status-pill await">awaiting sign-off</span></td>
                 </tr>
@@ -329,7 +329,7 @@
             </table>
           </div>
 
-          <p class="footnote"><strong>OLED note:</strong> The <code>ESP32-C3 SuperMini OLED</code> target drives an onboard SSD1306 128×64 I2C screen showing the board's IP address and live blocked count.</p>
+          <p class="footnote"><strong>OLED note:</strong> The <code>ESP32-C3 SuperMini OLED</code> target drives an onboard SSD1306 72×40 (0.42 inch) I2C screen — I2C 0x3C · SDA GPIO5 · SCL GPIO6 — showing the board's IP address, live blocked count and query count.</p>
 
           <div class="grid-2">
             <div class="callout callout-amber">
@@ -1006,7 +1006,7 @@ curl -X POST --data-binary @data/stevenblack_hosts.bin \
             </details>
             <details class="acc-item">
               <summary><span>C3 SuperMini OLED</span></summary>
-              <p>The SSD1306 128×64 screen displays the board's IP address and blocked count; if blank, verify I2C wiring and that the <code>esp32c3o</code> build was flashed.</p>
+              <p>The SSD1306 72×40 (0.42 inch) screen — I2C 0x3C · SDA GPIO5 · SCL GPIO6 — displays the board's IP address, blocked count and query count; if blank, verify I2C wiring and that the <code>esp32c3o</code> build was flashed.</p>
             </details>
             <details class="acc-item">
               <summary><span>Wrong bootloader offset / chip mismatch</span></summary>

@@ -249,7 +249,8 @@ void setup() {
   {
     const board_spec *bs = board_selected();
     if (bs->oled_present) {
-      oled_init(bs->oled_sda, bs->oled_scl);
+      oled_init(bs->oled_sda, bs->oled_scl, bs->oled_i2c_addr,
+                bs->oled_width, bs->oled_height);
       /* Low-priority OLED render task: reads a stats snapshot, never holds the
        * lookup mutex, so it cannot affect DNS latency. */
       xTaskCreatePinnedToCore(

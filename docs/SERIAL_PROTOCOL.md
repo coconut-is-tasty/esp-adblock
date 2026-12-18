@@ -114,7 +114,7 @@ EVENT wifi_connected ip=192.168.1.53 rssi=-60
 
 ```
 STATS
-→ OK queries=1284 blocked=712 forwarded=540 forwarded_ok=531 cached=193 errors=3 tcp=0 blocklist=87679 heap_free=148512 psram_free=7961504 uptime_ms=930011
+→ OK queries=1284 blocked=712 forwarded=540 forwarded_ok=531 cached=193 errors=3 tcp=0 blocklist=87677 heap_free=148512 psram_free=7961504 uptime_ms=930011
 ```
 
 ### 4) Read current config, then clear + reboot (re-provision)

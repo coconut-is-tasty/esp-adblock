@@ -1,0 +1,73 @@
+# AGENTS.md — ESP-Adblock Project Bible
+
+> Every future session MUST read this file first and keep it updated as milestones land.
+
+WHAT: DNS-sinkhole ad-blocker on ESP32. Universal credential-free binary; in-browser flash +
+USB-serial console + soft-AP provisioning; token-gated live blocklist upload over HTTP.
+REPO/DEPLOY: root /Users/naminda/antigravity/esp-adblock; GitHub coconut-is-tasty/esp-adblock;
+Pages = main /docs -> https://coconut-is-tasty.github.io/esp-adblock/. Agents COMMIT but NEVER
+push/tag/release; print those commands for the human.
+MILESTONES: M1/M2 DNS core (UDP+TCP :53, ESPH memory-mapped hash-set, PSRAM cache 512x536B on 8MB
+boards / smaller SRAM LRU on no-PSRAM, watchdog + daily reboot). M3 :8080 /stats,/upload,/reset-wifi
+with mutex-protected flash swap. M4 soft-AP "esp-adblock-setup" -> 192.168.4.1 + NVS creds + BOOT-hold.
+M5 serial line protocol v1 (PING/STATS/WIFI_GET/WIFI_SET/WIFI_SET_STATIC/WIFI_CLEAR/REBOOT;
+OK/ERR/EVENT; docs/SERIAL_PROTOCOL.md). M6 per-device upload token (NVS cfg/token, random 16-hex on
+first boot, TOKEN_GET/TOKEN_SET, /upload rejects old baked default) + canary exclusion
+(make_blocklist.py --exclude tools/canaries.txt; 87,679 -> 87,677; docs/CANARIES.md) + v1.0.0 release
+(tag pushed; assets esp-adblock-firmware-v1.0.0.zip + blocklist-2026-12-16.bin). M7 multi-board
+(src/board_config.*, tools/build_matrix.py, partitions/custom4.csv, src/oled.*; site board selector +
+manifest-driven flasher + chip autodetect + connBoard + token row + section 12 release).
+BLOCKLIST: 87,677 domains = 701,432 B (16-byte header + 87,677 x 8).
+BOARD MATRIX (authoritative = partitions CSVs + docs/firmware/<id>/manifest.json):
+ esp32c5 XIAO ESP32-C5 | 8M/8M PSRAM | native USB | boot 0x2000 | OTA | blocks 0x210000 (5.94MB) | SHIPPING+TESTED
+ esp32   ESP32 Dev Module | 4M/no PSRAM | UART CP210x/CH340 | boot 0x1000 | single-app | blocks 0x1B0000
+ esp32c3 C3 SuperMini | 4M/no PSRAM | native USB | boot 0x0 | single-app | blocks 0x1B0000
+ esp32c3o C3 SuperMini OLED | same as c3 + OLED (see corrected panel spec below)
+ esp32c6 XIAO ESP32-C6 | 4M/no PSRAM | native USB | boot 0x0 | single-app | blocks 0x1B0000
+ esp32s3 S3 Dev Module | 8M/8M PSRAM | native USB | boot 0x0 | OTA | blocks 0x210000
+ Non-C5 = compile/host-verified only, AWAITING hardware sign-off; v1.1.0 gated on sign-offs.
+WEBSITE: docs/index.html + styles.css + app.js, no build step. Flasher: esptool-js 0.7.1 pinned
+(unpkg -> jsdelivr fallback), manifest-driven (firmware/<id>/manifest.json); fileArray data MUST be
+new Uint8Array(buf) (a binary string throws "File 1 data must be a Uint8Array"); chip autodetect via
+loader.chip.CHIP_NAME -> CHIP_FAMILY (keep esp32c3o when detected family is ESP32-C3). Console: ONE
+reader + ONE writer per session; teardownSerial() awaited before every open / on disconnect / on
+device-loss; run-mode setSignals; app-ready gating on the "=== esp-adblock" banner + ~1200ms fallback
++ reset-nudge + never a false "Connected"; content-routed OK (queries= / ssid= / token=); 2s live
+STATS poll; token row TOKEN_GET/TOKEN_SET.
+PITFALLS: design-AI paste corruption ("& &", "= >", "textCont ent", "co nst", "catch ()", "port Open",
+trailing spaces inside BOARDS/CHIP_FAMILY/selectors/classList, cmd+"\n " framing, mangled
+escapeQuoted/parseKvPairs/escapeHtml/checkBannerLine regexes) -> always node --check + grep gates
+before installing site files. IP collision (curl -v shows same source IP). Client isolation /
+different subnets. Charge-only USB cables. Classic ESP32 needs CP210x/CH340 driver + DTR/RTS.
+Native-USB boards need USB-CDC-on-boot for the console. No-PSRAM -> SRAM LRU fallback.
+BUILD/TEST: make test (host tests). tools/build_matrix.py emits per-board bins + manifests; DISCOVER
+FQBN option keys via `arduino-cli board list-options <fqbn>` (never hardcode from memory; fail loud on
+invalid keys). C5 regression guard: custom8 offsets + 512-entry cache + 87,677 + serial grammar
+unchanged; app.bin < 2MB.
+CONVENTIONS: commit msgs "Mx: ..." / "fix(web): ..."; secrets.h gitignored, never staged; .gitignore
+allows docs/*.css/js + docs/firmware/<id>/*.bin + manifest.json; never edit the site to hide a
+manifest mismatch (fix the build matrix); never push/tag/release.
+HARDWARE: XIAO ESP32-C5 on desk (tested). ESP32-C3 SuperMini OLED owned/incoming (corrected spec
+below). Other boards not yet owned.
+
+## Corrected C3-OLED panel spec (M7c)
+
+- Actual panel: 0.42 inch, **72×40** pixels, SSD1306, I2C address **0x3C**, SDA=**GPIO5**, SCL=**GPIO6**.
+- The earlier oversized-panel assumption was WRONG; use 72×40 everywhere (firmware, board_config, site, README).
+- Driver: 5 pages (40/8), 72 columns; SSD1306 GDDRAM window column offset 28 = (128-72)/2;
+  multiplex ratio 0x27 (40-1). Init sequence follows u8g2 `SSD1306_72X40_ER`
+  (`csrc/u8x8_d_ssd1306_72x40.c`, `u8x8_d_ssd1306_72x40_er_init_seq`, EastRising 0.42" panel):
+  clock 0x80, mux 0x27, offset 0x00, IREF 0x30, charge pump 0x14, horizontal addressing,
+  segment remap 0xA1, COM scan dec 0xC8, COM pins 0x12, contrast 0xAF, precharge 0x22, VCOMH 0x20,
+  deactivate scroll 0x2E, display on 0xAF.
+- Font/layout: 5×7 tight (5 px/char, no inter-character gap) so a 13-char IPv4 such as
+  10.163.133.99 = 65 px fits in 72 px; <=5 lines; render brand / IP / blocked / queries.
+- OLED task reads stats snapshots via `dns_server_stats()` and never takes the lookup mutex;
+  OLED code is compiled out on non-OLED boards (`#if defined(ESPBOARD_OLED)`).
+
+## Verified baseline (Step 0, 2026-12-18)
+
+- Working tree clean on `main`, level with `origin/main` (0 ahead / 0 behind, `git status -sb` = `## main...origin/main`).
+- Tag `v1.0.0` exists locally and on `origin`, pointing at `ec59a3d` (M6: per-device upload token, canary --exclude, v1.0.0 release prep).
+- Current HEAD before M7c: `17083ba fix(web): align site BOARDS/static text to per-board manifests ...; finish M7 site integration`.
+- `main` has not been pushed ahead of origin; M7/M7b/M7c commits are local until the human pushes.

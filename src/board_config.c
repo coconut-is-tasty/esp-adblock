@@ -4,20 +4,20 @@
 #include <string.h>
 
 /* The static board table. Keep in sync with tools/build_matrix.py and the
- * partition CSVs. OLED pins are the Seeed XIAO ESP32-C3 SuperMini OLED defaults
- * (SDA=GPIO5, SCL=GPIO6) - verify on hardware. */
+ * partition CSVs. esp32c3o OLED: 0.42" 72x40 SSD1306, I2C 0x3C, SDA=GPIO5,
+ * SCL=GPIO6. */
 static const board_spec k_boards[] = {
-    {"esp32c5", 8u * 1024u * 1024u, true, true, false, -1, -1, 9, -1, 0x2000u, 1},
-    {"esp32", 4u * 1024u * 1024u, false, false, false, -1, -1, 0, 2, 0x1000u, 2},
-    {"esp32c3", 4u * 1024u * 1024u, false, true, false, -1, -1, 9, 8, 0x0u, 1},
-    {"esp32c3o", 4u * 1024u * 1024u, false, true, true, 5, 6, 9, 8, 0x0u, 1},
-    {"esp32c6", 4u * 1024u * 1024u, false, true, false, -1, -1, 9, 15, 0x0u, 1},
-    {"esp32s3", 8u * 1024u * 1024u, true, true, false, -1, -1, 0, 21, 0x0u, 2},
+    {"esp32c5", 8u * 1024u * 1024u, true, true, false, -1, -1, 0, 0, 0, 9, -1, 0x2000u, 1},
+    {"esp32", 4u * 1024u * 1024u, false, false, false, -1, -1, 0, 0, 0, 0, 2, 0x1000u, 2},
+    {"esp32c3", 4u * 1024u * 1024u, false, true, false, -1, -1, 0, 0, 0, 9, 8, 0x0u, 1},
+    {"esp32c3o", 4u * 1024u * 1024u, false, true, true, 5, 6, 0x3C, 72, 40, 9, 8, 0x0u, 1},
+    {"esp32c6", 4u * 1024u * 1024u, false, true, false, -1, -1, 0, 0, 0, 9, 15, 0x0u, 1},
+    {"esp32s3", 8u * 1024u * 1024u, true, true, false, -1, -1, 0, 0, 0, 0, 21, 0x0u, 2},
 };
 
 static const size_t k_board_count = sizeof(k_boards) / sizeof(k_boards[0]);
 
-static const board_spec k_unknown = {"unknown", 0, false, false, false, -1, -1, -1, -1, 0, 1};
+static const board_spec k_unknown = {"unknown", 0, false, false, false, -1, -1, 0, 0, 0, -1, -1, 0, 1};
 
 /* Stringize the compile-time ESPBOARD_ID token (e.g. esp32c5 -> "esp32c5"). */
 #define ESPBOARD_STR2(x) #x

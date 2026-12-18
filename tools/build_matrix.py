@@ -191,6 +191,13 @@ def build_one(cli, b, blocklist_path):
     if boot_off < 0 or boot_off + os.path.getsize(boot) > 0x8000:
         raise SystemExit("FAIL: %s bootloader offset 0x%X does not fit before 0x8000" %
                          (b["id"], boot_off))
+    blocks_row = next((r for r in csv if r["name"] == "blocks"), None)
+    if not blocks_row:
+        raise SystemExit("FAIL: no blocks partition in %s csv" % b["csv"])
+    blocklist_size = os.path.getsize(blocklist_path)
+    if blocklist_size > blocks_row["size"]:
+        raise SystemExit("FAIL: %s blocklist %d B > blocks capacity %d B" %
+                         (b["id"], blocklist_size, blocks_row["size"]))
     has_ota = any(r["subtype"] == "ota" for r in csv)
 
     # ---- copy to release/<id>/ and docs/firmware/<id>/ ----
@@ -212,7 +219,6 @@ def build_one(cli, b, blocklist_path):
                 os.path.join(d, "boot_app0.bin"))
             flash_files.append({"offset": hex(ota_row["offset"]), "file": "boot_app0.bin"})
         flash_files.append({"offset": hex(app_off), "file": "app.bin"})
-        blocks_row = next(r for r in csv if r["name"] == "blocks")
         if with_blocklist:
             shutil.copyfile(blocklist_path, os.path.join(d, "blocklist.bin"))
             flash_files.append({"offset": hex(blocks_row["offset"]), "file": "blocklist.bin"})
@@ -235,8 +241,11 @@ def build_one(cli, b, blocklist_path):
     print("  app=%d B  slot=%d B  (%.1f%% of slot)  csv=%s (%s)" %
           (app_size, slot, 100.0 * app_size / slot, b["csv"],
            "OTA" if has_ota else "single-app"))
+    print("  blocks=%d B / %d B (%.1f%% used)" %
+          (blocklist_size, blocks_row["size"],
+           100.0 * blocklist_size / blocks_row["size"]))
     print("  offsets: boot=0x%X parts=0x8000 app=0x%X blocks=0x%X" %
-          (boot_off, app_off, next(r for r in csv if r["name"] == "blocks")["offset"]))
+          (boot_off, app_off, blocks_row["offset"]))
     return {"id": b["id"], "app": app_size, "slot": slot, "csv": b["csv"],
             "offsets": {f["file"]: f["offset"] for f in manifest["flash_files"]}}
 

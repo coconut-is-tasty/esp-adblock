@@ -1,11 +1,12 @@
 <div align="center">
 
-![Header](https://capsule-render.vercel.app/api?type=waving&color=gradient&customColorList=1,2,4,5,10,11,12,14,15,20,21,24,28&height=200&section=header&text=ESP%20Adblock&fontSize=70&animation=twinkling&fontAlignY=35&desc=A%20Custom%20DNS%20Sinkhole%20for%20ESP32-C5&descAlignY=60&descAlign=50)
+![Header](https://capsule-render.vercel.app/api?type=waving&color=gradient&customColorList=1,2,4,5,10,11,12,14,15,20,21,24,28&height=200&section=header&text=ESP%20Adblock&fontSize=70&animation=twinkling&fontAlignY=35&desc=A%20Custom%20DNS%20Sinkhole%20for%20ESP32%20Family&descAlignY=60&descAlign=50)
 
-![Typing SVG](https://readme-typing-svg.demolab.com?font=Fira+Code&pause=1000&color=00FF00&center=true&vCenter=true&width=435&lines=Blocking+ads+at+the+DNS+level;Lightweight+and+fast;Runs+on+XIAO+ESP32-C5;No+Pi+required!)
+![Typing SVG](https://readme-typing-svg.demolab.com?font=Fira+Code&pause=1000&color=00FF00&center=true&vCenter=true&width=435&lines=Blocking+ads+at+the+DNS+level;Lightweight+and+fast;Runs+on+XIAO+ESP32-C5+and+5+more+boards;No+Pi+required!)
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](#-license)
-[![Platform: ESP32-C5](https://img.shields.io/badge/Platform-ESP32--C5-blue.svg)](#-hardware-requirements)
+[![Platform: ESP32 Family](https://img.shields.io/badge/Platform-ESP32%20Family-blue.svg)](#-hardware-requirements)
+[![Boards: 6](https://img.shields.io/badge/Boards-6%20ESP32%20targets-00e676.svg)](#multi-board-support-m7)
 [![Framework: Arduino / ESP-IDF](https://img.shields.io/badge/Framework-Arduino%20%2F%20ESP--IDF-green.svg)](#-architecture)
 [![Live site](https://img.shields.io/badge/site-coconut--is--tasty.github.io%2Fesp--adblock-brightgreen.svg)](https://coconut-is-tasty.github.io/esp-adblock/)
 [![In-browser flasher](https://img.shields.io/badge/flasher-in--browser-00b0ff.svg)](https://coconut-is-tasty.github.io/esp-adblock/#install)
@@ -14,9 +15,12 @@
 **🌐 Live site & browser flasher: <https://coconut-is-tasty.github.io/esp-adblock/>** —
 flash, configure and monitor the board from one browser tab.
 
-**A from-scratch DNS sinkhole for the Seeed XIAO ESP32-C5.** No dnsmasq, no Pi-hole,
-no third-party libraries, no TLS bloat. One non-blocking `select()` loop, an
-mmap'd sorted FNV-1a blocklist (≈778k domains), and a TTL-aware LRU cache in PSRAM.
+**A from-scratch DNS sinkhole for the ESP32 family.** Shipping and hardware-tested on
+the Seeed XIAO ESP32-C5, with five more boards (ESP32 Dev Module, ESP32-C3 SuperMini,
+ESP32-C3 SuperMini OLED, XIAO ESP32-C6, ESP32-S3 Dev Module) compiling and passing
+host tests in M7 — awaiting hardware sign-off. No dnsmasq, no Pi-hole, no third-party
+libraries, no TLS bloat. One non-blocking `select()` loop, an mmap'd sorted FNV-1a
+blocklist (≈778k domains), and a TTL-aware LRU cache in PSRAM (or SRAM LRU fallback).
 
 </div>
 
@@ -45,6 +49,8 @@ mmap'd sorted FNV-1a blocklist (≈778k domains), and a TTL-aware LRU cache in P
 
 ## 🛠️ Hardware Requirements
 
+Reference build (shipping & tested): Seeed **XIAO ESP32-C5** (`ESP32-C5HR8`).
+
 | Item | Detail |
 |---|---|
 | **Board** | Seeed **XIAO ESP32-C5** (`ESP32-C5HR8`) — single-core RISC-V @ 240 MHz |
@@ -61,16 +67,17 @@ mmap'd sorted FNV-1a blocklist (≈778k domains), and a TTL-aware LRU cache in P
 One source tree builds for **six boards** via `tools/build_matrix.py` (FQBN options
 are discovered from the core, not hardcoded). **Only the XIAO ESP32-C5 is shipping
 and hardware-tested**; the other five compile + pass host tests and await hardware
-sign-off.
+sign-off. Flash any target from the live site:
+**<https://coconut-is-tasty.github.io/esp-adblock/#flash>**.
 
 | Board id | FQBN base | Flash | PSRAM | USB | Bootloader | Cores | OLED | Status |
 |---|---|---|---|---|---|---|---|---|
 | `esp32c5` | `XIAO_ESP32C5` | 8 MB | 8 MB | native | `0x2000` | 1 | no | shipping · tested |
-| `esp32` | `esp32` | 4 MB | none | UART bridge | `0x1000` | 2 | no | needs hardware sign-off |
-| `esp32c3` | `esp32c3` | 4 MB | none | native CDC | `0x0` | 1 | no | needs hardware sign-off |
-| `esp32c3o` | `esp32c3` | 4 MB | none | native CDC | `0x0` | 1 | yes (SSD1306) | needs hardware sign-off |
-| `esp32c6` | `XIAO_ESP32C6` | 4 MB | none | native CDC | `0x0` | 1 | no | needs hardware sign-off |
-| `esp32s3` | `esp32s3` | 8 MB | 8 MB | native CDC | `0x0` | 2 | no | needs hardware sign-off |
+| `esp32` | `esp32` | 4 MB | none | UART bridge | `0x1000` | 2 | no | awaiting hardware sign-off |
+| `esp32c3` | `esp32c3` | 4 MB | none | native CDC | `0x0` | 1 | no | awaiting hardware sign-off |
+| `esp32c3o` | `esp32c3` | 4 MB | none | native CDC | `0x0` | 1 | 0.42" 72×40 SSD1306 · I2C 0x3C · SDA GPIO5 · SCL GPIO6 | awaiting hardware sign-off |
+| `esp32c6` | `XIAO_ESP32C6` | 4 MB | none | native CDC | `0x0` | 1 | no | awaiting hardware sign-off |
+| `esp32s3` | `esp32s3` | 8 MB | 8 MB | native CDC | `0x0` | 2 | no | awaiting hardware sign-off |
 
 - **8 MB boards** (`esp32c5`, `esp32s3`) use `custom8.csv`: app 2 MB @0x10000,
   `blocks` 5.94 MB @0x210000 (87,677-domain list), 512-entry PSRAM cache.
@@ -78,11 +85,23 @@ sign-off.
   single-app 1.625 MB @0x10000, `blocks` 2.31 MB @0x1B0000 (~303k capacity). No
   PSRAM ⇒ the DNS cache falls back to a 96-entry SRAM LRU (size follows the
   **actual detected** PSRAM at runtime).
+- **C3-OLED corrected panel (M7c):** the `esp32c3o` target drives a **0.42 inch
+  72×40 SSD1306** on **I2C 0x3C, SDA GPIO5, SCL GPIO6** — not the earlier oversized assumption. The driver
+  uses 5 pages × 72 columns, GDDRAM column offset 28, multiplex 0x27, and the
+  u8g2 `SSD1306_72X40_ER` init sequence; a tight 5×7 font fits a 13-char IPv4
+  and shows brand / IP / blocked / queries. The OLED task reads stats snapshots
+  and never takes the lookup mutex; OLED code is compiled out on non-OLED boards.
 - **Native-USB boards** enable USB-CDC-on-boot so the serial console works; the
   classic ESP32 uses the UART bridge (DTR/RTS bootloader entry via esptool-js).
-- Build all boards: `python3 tools/build_matrix.py` → `release/<board>/` and
-  `docs/firmware/<board>/manifest.json`; the web flasher reads the manifest and
-  auto-detects the chip after Connect.
+- **M7 notes:** M7a added `src/board_config.*`, PSRAM-optional cache sizing,
+  `partitions/custom4.csv`, `src/oled.*`, and `tools/build_matrix.py`; M7b added
+  the manifest-driven in-browser flasher, board selector, chip autodetect (keeps
+  the C3-OLED target for ESP32-C3), `connBoard`, and the token row. M7c corrected
+  the C3-OLED panel to 72×40 (0.42 inch) and synced site/README strings.
+- Build all boards: `python3 tools/build_matrix.py` (or `--board <id>`) →
+  `release/<board>/` and `docs/firmware/<board>/manifest.json`; the web flasher
+  reads the manifest and auto-detects the chip after Connect. `build_matrix.py`
+  asserts partition-table fit, app slot fit, and blocklist capacity per board.
 
 ---
 
@@ -156,9 +175,15 @@ FQBN="esp32:esp32:XIAO_ESP32C5:FlashSize=8M,PartitionScheme=custom8,PSRAM=enable
 "$CLI" upload  --fqbn "$FQBN" --port /dev/cu.usbmodemXXXX esp-adblock
 ```
 
+> Multi-board builds: use the browser flasher at
+> <https://coconut-is-tasty.github.io/esp-adblock/#flash> or
+> `python3 tools/build_matrix.py --board <esp32c5|esp32|esp32c3|esp32c3o|esp32c6|esp32s3>`
+> to generate that board's bins + manifest.
+>
 > First time only: copy `custom8.csv` into the core's `tools/partitions/` and
 > `boards.local.txt` next to `boards.txt`, then **restart the Arduino IDE** so the
-> "Custom 8MB" menu entry appears.
+> "Custom 8MB" menu entry appears. (M7 `build_matrix.py` uses the repo's
+> `partitions/` CSVs directly.)
 
 ### 2️⃣ First-time setup (Wi-Fi provisioning — no rebuild)
 
@@ -234,7 +259,7 @@ dig @<ip> use-application-dns.net       # → NXDOMAIN
 ```sh
 curl http://<ip>:8080/stats
 curl -X POST --data-binary @blocklist.bin \
-     -H 'X-Blocklist-Token: change-me-please' \
+     -H 'X-Blocklist-Token: <device-token>' \
      http://<ip>:8080/upload
 curl http://<ip>:8080/reset-wifi      # clear Wi-Fi creds + reboot to setup AP
 ```
@@ -306,9 +331,12 @@ Upstream resolver is `1.1.1.1:53` (override with `-DESPHOLE_UPSTREAM_IP="x.x.x.x
 esp-adblock/
   esp-adblock.ino            Wi-Fi STA/provisioning + boot reporting (C++)
   secrets.example.h       upload token + optional DEFAULT_* fallbacks (copy to secrets.h)
-  partitions/custom8.csv  partition table
+  partitions/custom8.csv  8 MB OTA partition table (C5 / S3)
+  partitions/custom4.csv  4 MB single-app partition table (ESP32 / C3 / C3-OLED / C6)
   partitions/boards.local.txt
   src/
+    board_config.[ch]     per-board flash/PSRAM/USB/boot/OLED panel description
+    oled.[ch]             minimal SSD1306 72x40 I2C driver (esp32c3o only)
     hash.[ch]             pure C17 FNV-1a 64 + qname normalize
     dns_parser.[ch]       pure C17 parse, forge, min-TTL scan
     blocklist_lookup.[ch] pure C17 header validate + binary search + suffix walk
@@ -322,6 +350,7 @@ esp-adblock/
     upload_token.[ch]/.cpp  device glue: per-device NVS upload token (cfg/token)
     provision.[ch]/.cpp   device glue: soft-AP + :80 setup page
   tools/
+    build_matrix.py       six-board build → bins + per-board manifests (stdlib)
     gen_embedded.py       seed → embedded_list.c        (stdlib)
     make_blocklist.py     hosts → blocklist.bin (ESPH)  (stdlib)
     load_test.py          concurrency / ID-crossing     (stdlib)
@@ -333,6 +362,18 @@ esp-adblock/
 ---
 
 ## 📝 Release Notes
+
+### M7 (multi-board, in progress — v1.1.0 gated on hardware sign-offs)
+- **Six-board matrix** — `esp32c5` (shipping/tested), `esp32`, `esp32c3`,
+  `esp32c3o`, `esp32c6`, `esp32s3` via `tools/build_matrix.py`; per-board bins and
+  manifests in `docs/firmware/<id>/` drive the site's board selector and flasher.
+- **Corrected C3-OLED panel (M7c)** — 0.42 inch **72×40** SSD1306, I2C **0x3C**,
+  SDA **GPIO5**, SCL **GPIO6**; 5 pages, column offset 28, mux 0x27, u8g2
+  `SSD1306_72X40_ER` init, tight 5×7 font (13-char IPv4 fits), showing brand / IP /
+  blocked / queries. Earlier oversized-panel assumption removed from firmware and site.
+- **Site** — board selector, manifest-driven esptool-js 0.7.1 flasher, chip
+  autodetect (preserves C3-OLED for ESP32-C3), `connBoard`, token row, live at
+  <https://coconut-is-tasty.github.io/esp-adblock/>.
 
 ### v1.0.0 (M6)
 - **Per-device upload token** — moved from a compile-time default to NVS

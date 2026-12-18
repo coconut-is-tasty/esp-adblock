@@ -411,7 +411,9 @@ static void test_board_config(void) {
   const board_spec *c3 = board_get(BOARD_ESP32C3);
   CHECK(c3 && c3->usb_native && c3->bootloader_offset == 0x0 && !c3->oled_present);
   const board_spec *c3o = board_get(BOARD_ESP32C3O);
-  CHECK(c3o && c3o->oled_present && c3o->oled_sda >= 0 && c3o->oled_scl >= 0);
+  CHECK(c3o && c3o->oled_present && c3o->oled_sda == 5 && c3o->oled_scl == 6);
+  CHECK(c3o && c3o->oled_i2c_addr == 0x3C && c3o->oled_width == 72 &&
+        c3o->oled_height == 40);
   const board_spec *c6 = board_get(BOARD_ESP32C6);
   CHECK(c6 && c6->usb_native && c6->bootloader_offset == 0x0);
   const board_spec *s3 = board_get(BOARD_ESP32S3);
