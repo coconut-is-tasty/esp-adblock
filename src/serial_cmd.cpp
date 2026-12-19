@@ -43,6 +43,8 @@ bool serial_take_reconnect_request(void) {
     return false;
 }
 
+void serial_request_reconnect(void) { s_reconnect_req = true; }
+
 /* ---- response helpers ---- */
 static void resp_ok(const char *tail) {
     if (tail && *tail)

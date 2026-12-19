@@ -120,7 +120,7 @@ regex the human logs:
 | `EVENT wifi_connected ip=<x> rssi=<n>` | STA joined a network. |
 | `EVENT wifi_failed` | A connection attempt failed. |
 | `EVENT prov_started` | Entered soft-AP provisioning mode. |
-| `EVENT prov_done ip=<x>` | Provisioning finished; rebooting to STA. |
+| `EVENT prov_done` | Credentials saved; the setup AP is shutting down and the board switches to STA (no reboot). |
 | `EVENT update_result result=<token> installed_sha=<64hex\|none> last_check_at=<epoch>` | An async `UPDATE_CHECK` / `UPDATE_NOW` / `LIST_ROLLBACK` or scheduled auto-update finished. |
 
 `result` tokens (stored in NVS `cfg/last_result` and printed by `STATS`):

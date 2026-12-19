@@ -829,6 +829,25 @@ static void test_board_config(void) {
   CHECK(board_id_from_string("nope") == BOARD_UNKNOWN);
   /* default selected board (built without ESPBOARD_ID -> esp32c5) */
   CHECK(board_selected() == board_get(BOARD_ESP32C5));
+  CHECK(strcmp(board_selected_label(), "XIAO ESP32-C5") == 0);
+
+  /* Boot banner labels: six boards, six distinct non-empty labels. */
+  const board_id ids[6] = {BOARD_ESP32C5, BOARD_ESP32, BOARD_ESP32C3,
+                           BOARD_ESP32C3O, BOARD_ESP32C6, BOARD_ESP32S3};
+  const char *labels[6];
+  for (int i = 0; i < 6; i++) {
+    labels[i] = board_get(ids[i])->label;
+    CHECK(labels[i] != NULL && labels[i][0] != '\0');
+    for (int j = 0; j < i; j++) {
+      CHECK(strcmp(labels[i], labels[j]) != 0);
+    }
+  }
+  CHECK(strcmp(board_get(BOARD_ESP32)->label, "ESP32 Dev Module") == 0);
+  CHECK(strcmp(board_get(BOARD_ESP32C3)->label, "ESP32-C3 SuperMini") == 0);
+  CHECK(strcmp(board_get(BOARD_ESP32C3O)->label, "ESP32-C3 SuperMini OLED") == 0);
+  CHECK(strcmp(board_get(BOARD_ESP32C6)->label, "XIAO ESP32-C6") == 0);
+  CHECK(strcmp(board_get(BOARD_ESP32S3)->label, "ESP32-S3 Dev Module") == 0);
+  CHECK(board_get(BOARD_UNKNOWN)->label != NULL);
 }
 
 int main(void) {

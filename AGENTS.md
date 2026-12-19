@@ -42,6 +42,12 @@ HTTPS CA-bundle manifest+artifact fetch (no redirects/insecure), 60 KB heap guar
 post-install must-resolve self-test + prev rollback; STATS adds last_check_at/last_result/installed_sha;
 serial UPDATE_CHECK/UPDATE_NOW/LIST_ROLLBACK/AUTOUPD_GET/AUTOUPD_SET; docs/SERIAL_PROTOCOL.md; site
 section 07 auto-update card (graceful without navigator.serial); host/pipeline tests.
+M11 provisioning as a running state: non-blocking soft-AP :80 state machine
+(provision_start/poll/active/stop) so serial, DNS/TCP :53, admin :8080, cache and watchdog
+stay live on fresh boards (no reboot loop); WIFI_SET/portal POST saves NVS and switches to
+STA without reboot; auto-update held during prov and armed on connect; per-board boot
+banner from board_spec.label + [board] id/flash/psram line; prov-aware site console
+(suppresses reset nudge/no-data state, silent reconnect, banner-truth #connBoard).
 BLOCKLIST: standard 222,415 domains = 1,779,336 B (16-byte header + 222,415 x 8); max 354,360 =
 2,834,896 B (8 MB boards only; 4 MB boards reject it). Manifest records distribution_license=GPL-3.0
 and corresponding_source per tier. Shared bins: docs/firmware/lists/{standard,max}/blocklist.bin.
@@ -219,6 +225,31 @@ below). Other boards not yet owned.
   board's NVS token.
 - Lead commit: `M9b: board auto-update over HTTPS with post-install must-resolve self-test and
   prev-artifact rollback; serial verbs + site card`.
+
+## M11 provisioning state + per-board banner (2026-12-19)
+
+- Boot banner is per-board: `board_spec.label` ("XIAO ESP32-C5", "ESP32 Dev Module",
+  "ESP32-C3 SuperMini", "ESP32-C3 SuperMini OLED", "XIAO ESP32-C6", "ESP32-S3 Dev Module")
+  printed as `=== esp-adblock M6 (<label>) ===`; `[board] id=<id> flash=<B> psram=<B>`
+  reports the runtime sizes; `[ready] ... board=<id>` is unchanged. Host test asserts six
+  distinct labels.
+- Provisioning is a first-class running state: `provision_start()` / `provision_poll()` /
+  `provision_active()` / `provision_stop()` in `src/provision.cpp` implement a non-blocking
+  accept/read/send state machine (no while/delay I/O loops). Fresh boards now bring up
+  DNS :53, TCP :53, admin :8080, cache, watchdog, the auto-update task and the serial
+  parser; `[prov] waiting for credentials (serial WIFI_SET or web portal both live)`
+  precedes `[ready]`.
+- `WIFI_SET` / `WIFI_SET_STATIC` (or the portal POST) saves NVS and requests reconnect:
+  the loop stops the setup AP, switches to STA and clears the prov state. The station
+  transition emits `EVENT wifi_connected` and calls `auto_update_arm()`; the boot check is
+  held during provisioning (`auto_update_init(false)`).
+- Site console is prov-aware: `provMode` is set by `[prov]` / `prov_started` /
+  `setup server` lines and cleared by `wifi_connected` / `[ready]`; while set it suppresses
+  the reset nudge and the "no data" degraded state and logs one provisioning hint.
+  Disconnect/read errors during an in-flight reset/reconnect are dim logs with a silent
+  reconnect (no error-toast spam). `#connBoard` uses the banner parenthetical as truth,
+  falls back to the selected board label when absent, and updates when chip autodetect
+  switches `activeId` mid-flash.
 
 ## Verified baseline (Step 0, 2026-12-18)
 

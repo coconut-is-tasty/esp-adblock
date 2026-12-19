@@ -996,12 +996,12 @@ static void auto_update_task(void *arg) {
     }
 }
 
-void auto_update_init(void) {
+void auto_update_init(bool arm_now) {
     ensure_mu();
     load_config();
     configTime(0, 0, "pool.ntp.org", "time.google.com");
     if (!s_task) {
-        s_next_auto_ms = now_ms64() + AU_BOOT_DELAY_MS;
+        s_next_auto_ms = arm_now ? (now_ms64() + AU_BOOT_DELAY_MS) : UINT64_MAX;
         BaseType_t ok = xTaskCreatePinnedToCore(
             auto_update_task, "autoupd", AU_TASK_STACK, NULL, AU_TASK_PRIO,
             &s_task, tskNO_AFFINITY);
@@ -1009,12 +1009,22 @@ void auto_update_init(void) {
             s_task = NULL;
             Serial.println("[autoupd] task create failed");
         }
+    } else if (arm_now) {
+        s_next_auto_ms = now_ms64() + AU_BOOT_DELAY_MS;
     }
     Serial.printf(
         "[autoupd] init: enabled=%u interval_h=%u installed_sha=%.16s "
         "base=%s\n",
         (unsigned)(s_info.enabled ? 1 : 0), (unsigned)s_info.interval_h,
         s_info.installed_sha[0] ? s_info.installed_sha : "none", s_base_url);
+}
+
+void auto_update_arm(void) {
+    ensure_mu();
+    xSemaphoreTake(s_mu, portMAX_DELAY);
+    s_next_auto_ms = now_ms64() + AU_BOOT_DELAY_MS;
+    xSemaphoreGive(s_mu);
+    if (s_task) xTaskNotifyGive(s_task);
 }
 
 static bool queue_request(au_req_t req) {

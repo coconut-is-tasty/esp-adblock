@@ -1139,6 +1139,9 @@
   let fallbackProbeTimer = 0;
   let portOpen = false;
   let currentPortLabel = "115200 baud";
+  let provMode = false;
+  let provHintLogged = false;
+  let reconnectInFlight = false;
   const pendingQueue = [];
   const AU_MANIFEST_URL = "firmware/lists/standard/list-manifest.json";
   const AU_BUSY_TIMEOUT_MS = 180000;
@@ -1463,9 +1466,9 @@
   function checkBannerLine(line) {
     if (!/=== esp-adblock/.test(line)) return false;
     const m = line.match(/\(((?:[^()\\]|\\.)*)\)/);
-    if (m && m[1]) {
-      setConnBoard(m[1].replace(/\\(.)/g, "$1"));
-    }
+    const fromBanner = m && m[1] ? m[1].replace(/\\(.)/g, "$1") : "";
+    const label = fromBanner || (BOARDS[activeId] ? BOARDS[activeId].label : "");
+    if (label) setConnBoard(label);
     appReady = true;
     if (!probeFired) {
       fireProbe(connSessionId);
@@ -1473,9 +1476,30 @@
     return true;
   }
 
+  /* Provisioning-aware console state: while the board is in soft-AP setup mode
+   * bytes ARE flowing, so the reset nudge / "no data" degraded state must not
+   * fire (pulsing reset re-enumerates native-USB boards into a reboot loop). */
+  function setProvMode(on) {
+    const next = Boolean(on);
+    if (next === provMode) return;
+    provMode = next;
+    if (provMode) {
+      if (!provHintLogged) {
+        provHintLogged = true;
+        appendLog(consoleLog, "[console] provisioning mode — set Wi-Fi below (WIFI_SET) or use the esp-adblock-setup portal", "log-ev");
+      }
+    } else {
+      provHintLogged = false;
+    }
+  }
+
   function handleSerialLine(rawLine) {
     const line = rawLine.replace(/\r$/, "");
     if (!line) return;
+
+    /* Provisioning mode tracking (clear on a successful join or [ready]). */
+    if (/\[prov\]|prov_started|setup server/.test(line)) setProvMode(true);
+    else if (line.includes("wifi_connected") || line.includes("[ready]")) setProvMode(false);
 
     if (line.startsWith("OK ")) {
       lastOkTs = Date.now();
@@ -1575,6 +1599,11 @@
     await new Promise((r) => window.setTimeout(r, 700));
     if (sid !== connSessionId || !serialPort || lastOkTs > 0) return;
 
+    /* Provisioning board: bytes are flowing and the serial loop may be busy
+     * bringing up the AP. Never pulse reset (native-USB re-enumeration) and
+     * never show the degraded "no data" state here. */
+    if (provMode) return;
+
     appendLog(consoleLog, "[console] no reply yet — pulsing reset signal...", "log-dim");
     try {
       await serialPort.setSignals({ requestToSend: true });
@@ -1588,6 +1617,7 @@
 
     await new Promise((r) => window.setTimeout(r, 900));
     if (sid !== connSessionId || !serialPort || lastOkTs > 0) return;
+    if (provMode) return;
     stopLivePoll();
     setConnState("err", "no data — press RESET or re-plug, then Connect");
     appendLog(consoleLog, "[console] no data received — press RESET or re-plug USB, then click Connect", "log-err");
@@ -1645,6 +1675,15 @@
     setConnState("disconnected", "no port");
   }
 
+  /* Device vanished during an in-flight reset/reconnect (or while a
+   * provisioning board is re-enumerating): log quietly, reconnect silently,
+   * and never spam error toasts. */
+  async function quietSerialLoss() {
+    await teardownSerial();
+    setConnState("disconnected", "no port");
+    reconnectAfterReboot({ silent: true });
+  }
+
   async function connectConsole(existingPort = null) {
     if (!hasSerial) {
       showToast("Web Serial is not available in this browser", "warn");
@@ -1689,7 +1728,12 @@
           }
         } catch (err) {
           if (readLoopActive) {
-            appendLog(consoleLog, "[console] read error: " + err.message, "log-err");
+            const quiet = reconnectInFlight || provMode;
+            appendLog(consoleLog, "[console] read error: " + err.message, quiet ? "log-dim" : "log-err");
+            if (quiet) {
+              readLoopActive = false;
+              quietSerialLoss();
+            }
           }
         }
       })();
@@ -1714,31 +1758,42 @@
     }
   }
 
-  async function reconnectAfterReboot() {
+  async function reconnectAfterReboot(opts = {}) {
+    const silent = Boolean(opts.silent);
     if (!hasSerial || typeof navigator.serial.getPorts !== "function") return;
-    for (let attempt = 0; attempt < 8; attempt += 1) {
-      await new Promise((r) => window.setTimeout(r, 900));
-      if (serialPort) return;
-      try {
-        const ports = await navigator.serial.getPorts();
-        if (ports && ports.length > 0) {
-          const ok = await connectConsole(ports[ports.length - 1]);
-          if (ok) {
-            showToast("Reconnected after reboot", "ok");
-            return;
+    reconnectInFlight = true;
+    try {
+      for (let attempt = 0; attempt < 8; attempt += 1) {
+        await new Promise((r) => window.setTimeout(r, 900));
+        if (serialPort) return;
+        try {
+          const ports = await navigator.serial.getPorts();
+          if (ports && ports.length > 0) {
+            const ok = await connectConsole(ports[ports.length - 1]);
+            if (ok) {
+              if (!silent) showToast("Reconnected after reboot", "ok");
+              return;
+            }
           }
-        }
-      } catch (_) {}
+        } catch (_) {}
+      }
+    } finally {
+      reconnectInFlight = false;
     }
   }
 
   if (hasSerial && typeof navigator.serial.addEventListener === "function") {
     navigator.serial.addEventListener("disconnect", async (ev) => {
       if (serialPort && (!ev.target || ev.target === serialPort)) {
-        appendLog(consoleLog, "[console] USB device disconnected", "log-err");
-        showToast("Serial device disconnected", "warn");
-        await teardownSerial();
-        setConnState("disconnected", "no port");
+        const quiet = reconnectInFlight || provMode;
+        appendLog(consoleLog, "[console] USB device disconnected", quiet ? "log-dim" : "log-err");
+        if (!quiet) showToast("Serial device disconnected", "warn");
+        if (quiet) {
+          quietSerialLoss();
+        } else {
+          await teardownSerial();
+          setConnState("disconnected", "no port");
+        }
       }
     });
   }
@@ -1806,6 +1861,7 @@
             const prevLabel = BOARDS[activeId].label;
             activeId = targetId;
             renderBoardSection(activeId);
+            setConnBoard(BOARDS[activeId].label);
             const msg = "Selected " + prevLabel + ", detected " + detected + " — using " + BOARDS[activeId].label;
             appendLog(flashLog, "[autodetect] " + msg, "log-ev");
             if (autodetectBanner) {

@@ -30,6 +30,7 @@ typedef enum {
 
 typedef struct {
     const char *id;         /* "esp32c5", "esp32c3o", ... */
+    const char *label;      /* human-readable name for the boot banner */
     uint32_t flash_bytes;   /* nominal; overridden at runtime with real size */
     bool psram_expected;    /* nominal; overridden at runtime */
     bool usb_native;        /* true: native USB-Serial/JTAG; false: UART bridge */
@@ -56,6 +57,9 @@ board_id board_id_from_string(const char *s);
 
 /* The compile-time selected board id (the id string). */
 const char *board_selected_id(void);
+
+/* Human-readable label for the selected board (boot banner / console). */
+const char *board_selected_label(void);
 
 /* Look up the static spec for a board id (never NULL; returns a safe default). */
 const board_spec *board_get(board_id id);

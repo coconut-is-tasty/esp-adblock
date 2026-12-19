@@ -209,8 +209,9 @@ on any network. On first boot (or after a reset) it opens a setup hotspot:
 3. Open **http://192.168.4.1** in a browser.
 4. Enter your **Wi-Fi name + password** (and optionally tick *Use static IP* and
    fill IP / gateway / mask). Submit.
-5. The device joins your Wi-Fi, shows **"Connected — IP: x.x.x.x"**, saves the
-   settings to NVS, shuts the setup AP down, and reboots into normal service.
+5. The device saves the settings to NVS and switches straight to station mode
+   (the setup AP shuts down; no reboot needed). The serial log emits
+   `EVENT wifi_connected ip=x.x.x.x` once it has joined your network.
 
 > Plain HTTP on the setup AP is intentional and safe: it's your own browser
 > talking to the board inches away over a local hotspot. It is **not** the LAN

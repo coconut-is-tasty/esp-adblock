@@ -185,9 +185,12 @@ void setup() {
   g_boot_ms = millis();
   serial_cmd_init();
   Serial.println();
-  Serial.println("=== esp-adblock M6 (XIAO ESP32-C5) ===");
+  Serial.printf("=== esp-adblock M6 (%s) ===\n", board_selected_label());
   Serial.printf("[sys] cores=%d freq=%u MHz\n", ESP.getChipCores(),
                 (unsigned)ESP.getCpuFreqMHz());
+  Serial.printf("[board] id=%s flash=%u psram=%u\n", board_selected_id(),
+                (unsigned)ESP.getFlashChipSize(),
+                (unsigned)(psramFound() ? ESP.getPsramSize() : 0));
 
   /* Per-device upload token: load from NVS (generate+print once on first boot). */
   {
@@ -224,11 +227,13 @@ void setup() {
     }
   }
 
+  bool prov_mode = false;
   if (!have) {
-    /* Soft-AP setup portal; returns only by rebooting after creds are saved. */
+    /* Soft-AP setup portal runs alongside the normal services (non-blocking):
+     * serial WIFI_SET or the web portal switches the board to STA mode. */
+    prov_mode = true;
     serial_emit_event("prov_started");
-    provision_run();
-    /* not reached */
+    provision_start();
   }
 
   if (dns_server_init() != 0)
@@ -271,7 +276,9 @@ void setup() {
               dns_stats s;
               dns_server_stats(&s);
               char ip[24];
-              snprintf(ip, sizeof(ip), "%s", WiFi.localIP().toString().c_str());
+              IPAddress cur = provision_active() ? WiFi.softAPIP()
+                                                 : WiFi.localIP();
+              snprintf(ip, sizeof(ip), "%s", cur.toString().c_str());
               oled_show_status(ip, (unsigned)s.blocked, (unsigned)s.queries);
               vTaskDelay(pdMS_TO_TICKS(1000));
             }
@@ -281,8 +288,14 @@ void setup() {
   }
 #endif
   /* M9b: HTTPS blocklist auto-update task (delayed boot + interval checks;
-   * manual UPDATE_CHECK/UPDATE_NOW/LIST_ROLLBACK requests arrive over serial). */
-  auto_update_init();
+   * manual UPDATE_CHECK/UPDATE_NOW/LIST_ROLLBACK requests arrive over serial).
+   * In provisioning mode do not arm the boot check: there is no upstream DNS
+   * yet. The loop arms it when the station connects. */
+  auto_update_init(!prov_mode);
+  if (prov_mode) {
+    Serial.println(
+        "[prov] waiting for credentials (serial WIFI_SET or web portal both live)");
+  }
   Serial.printf("[ready] esp-adblock serving UDP:53 + TCP:53, admin :8080 (board=%s)\n",
                 board_selected_id());
 }
@@ -308,24 +321,57 @@ static void boot_button_supervise() {
 }
 
 void loop() {
+  provision_poll();     /* setup portal :80 while provisioning (never blocks) */
   dns_server_poll();
   serial_cmd_poll();    /* non-blocking: drain USB-serial, dispatch commands */
   esp_task_wdt_reset(); /* feed the watchdog each iteration */
-  wifi_supervise();
-  boot_button_supervise();
+  if (!provision_active()) {
+    wifi_supervise();
+    boot_button_supervise();
+  }
 
-  /* A WIFI_SET / WIFI_CLEAR arrived over serial: re-read NVS and kick off a
-   * NON-BLOCKING (re)connect. We never wait for the result here. */
+  /* Station connect transition (boot, reconnect, or WIFI_SET while the setup
+   * AP was up): emit the event once and arm the auto-update schedule. */
+  static bool last_sta = (WiFi.status() == WL_CONNECTED);
+  bool sta_now = (WiFi.status() == WL_CONNECTED);
+  if (sta_now && !last_sta) {
+    esp_wifi_set_ps(WIFI_PS_NONE);
+    g_wifi_lost_since = 0;
+    Serial.printf("[Wi-Fi] Connected! IP: %s  RSSI=%d ch=%d\n",
+                  WiFi.localIP().toString().c_str(), WiFi.RSSI(),
+                  WiFi.channel());
+    char ev[80];
+    snprintf(ev, sizeof(ev), "wifi_connected ip=%s rssi=%d",
+             WiFi.localIP().toString().c_str(), WiFi.RSSI());
+    serial_emit_event(ev);
+    auto_update_arm();
+  }
+  last_sta = sta_now;
+
+  /* A WIFI_SET / WIFI_CLEAR arrived over serial (or the setup portal saved
+   * credentials): re-read NVS and kick off a NON-BLOCKING (re)connect. During
+   * provisioning this also shuts the setup AP and clears the prov state. */
   if (serial_take_reconnect_request()) {
     wifi_creds c;
-    if (wifi_creds_load(&c)) {
+    bool have_c = wifi_creds_load(&c);
+    if (provision_active()) {
+      if (have_c) {
+        provision_stop();
+        Serial.println(
+            "[prov] credentials received - leaving provisioning mode");
+      } else {
+        Serial.println(
+            "[prov] reconnect requested without credentials - staying in setup");
+      }
+    }
+    if (have_c) {
       WiFi.mode(WIFI_STA);
       WiFi.setAutoReconnect(true);
       apply_creds_ip(&c);
       WiFi.disconnect(false, false);
       WiFi.begin(c.ssid, c.pass);
       Serial.printf("[wifi] serial reconnect -> %s\n", c.ssid);
-    } else {
+    } else if (!provision_active()) {
       Serial.println("[wifi] serial: creds cleared (use BOOT/soft-AP to set new)\n");
       WiFi.disconnect(false, false);
     }

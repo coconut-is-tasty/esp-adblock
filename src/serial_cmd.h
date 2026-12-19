@@ -26,6 +26,10 @@ void serial_emit_event(const char *text);
  * now (async; does not block). */
 bool serial_take_reconnect_request(void);
 
+/* Ask the main loop to (re)connect using the credentials currently in NVS.
+ * Used by WIFI_SET handlers and by the provisioning portal. */
+void serial_request_reconnect(void);
+
 #ifdef __cplusplus
 }
 #endif

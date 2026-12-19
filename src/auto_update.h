@@ -47,8 +47,14 @@ typedef struct {
 } auto_update_info;
 
 /* Load NVS config/state, sync installed SHA with the mapped partition, start
- * SNTP and (when enabled) the low-priority auto-update task. */
-void auto_update_init(void);
+ * SNTP and the low-priority auto-update task. `arm_now` schedules the first
+ * periodic check ~30 s after boot; pass false in provisioning mode (no
+ * upstream DNS yet) and call auto_update_arm() once the station connects. */
+void auto_update_init(bool arm_now);
+
+/* Schedule the next periodic check ~30 s from now (used after Wi-Fi connects,
+ * including a WIFI_SET during provisioning). No-op effects when disabled. */
+void auto_update_arm(void);
 
 /* Snapshot config + state for /stats, serial STATS and AUTOUPD_GET. */
 void auto_update_get_info(auto_update_info *out);
