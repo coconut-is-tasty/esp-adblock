@@ -1,0 +1,28 @@
+{
+  "tier": "standard",
+  "count": 222631,
+  "bytes": 1781064,
+  "sha256": "52655f74d54157197111d304dc832b0b197e245981043fbf3f6fbf630bb845e9",
+  "published_at": "2026-12-19T05:33:51Z",
+  "prev_sha256": "c7d4fc13ea4cd1aaaec58cff09644aba05f12619f51cca3867293de0c642ddbb",
+  "sources": [
+    {
+      "name": "stevenblack",
+      "version": "18 December 2026 03:38:43 (UTC)",
+      "sha256": "28f17709a4aaa2de035dc7f8e33d7bb504c32364ef599ce0d1d2c87174571c1a",
+      "contributed": 45117
+    },
+    {
+      "name": "hagezi_multi",
+      "version": "2026.1218.2236.20",
+      "sha256": "dfde9dd8d891738c553baa3517e771ce561f1b8024b6294f7bbc93529e10d868",
+      "contributed": 168675
+    },
+    {
+      "name": "oisd_small",
+      "version": "202612190510",
+      "sha256": "9a99cbd7dbec1470933f35552b6a6ddb5b5e60c44c283f2ed319c2f8b465be19",
+      "contributed": 8839
+    }
+  ]
+}

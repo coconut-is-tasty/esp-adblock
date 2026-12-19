@@ -1,0 +1,22 @@
+{
+  "tier": "max",
+  "count": 354473,
+  "bytes": 2835800,
+  "sha256": "a97d9343b6434dddf5e7d0f202d7504085530decba4ee3c72dc16d2accf0d6e6",
+  "published_at": "2026-12-19T05:33:56Z",
+  "prev_sha256": "8c4070b1c79ba537436ab414cd2767597c302b49376ddcf2afb573d110a5da52",
+  "sources": [
+    {
+      "name": "hagezi_pro",
+      "version": "2026.1218.2238.03",
+      "sha256": "18a1d77e653ba682fcdf38b0deb40387f09d7087320cf555d2e2141640a3bd22",
+      "contributed": 236623
+    },
+    {
+      "name": "oisd_big",
+      "version": "202612190509",
+      "sha256": "c9c26d9927e0e220f54380f5ff4047130397f3eddb6b922baf1eca88b6e28f9c",
+      "contributed": 117850
+    }
+  ]
+}
