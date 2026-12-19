@@ -334,10 +334,59 @@ Upstream resolver is `1.1.1.1:53` (override with `-DESPHOLE_UPSTREAM_IP="x.x.x.x
 
 ---
 
+## 🔄 Blocklist Release Cadence
+
+Refreshes run from `.github/workflows/refresh-blocklists.yml` (Python stdlib only):
+
+- **Weekly validation** — `cron: '0 5 * * 1'` (Mondays 05:00 UTC), plus every pull
+  request touching `tools/**` or `lists/**`. The validate job checks out the repo,
+  fetches every source **fresh** (no cache, `--refresh`), builds both tiers and runs all
+  guards: capacity, must-resolve, declared count ≥95% of the source header, and
+  wildcard (`*.` / `+.`) format-drift rejection. It never commits. On failure the
+  workflow fails (normal GitHub notifications) and writes a job summary naming the
+  failing source/guard so a rogue source is caught early.
+- **Monthly publish** — `cron: '0 5 1 * *'` (1st of the month, 05:00 UTC), or manual
+  **Actions → Refresh blocklists → Run workflow** with `publish=true`. After the fresh
+  fetch/build and guards, publish-safety gates run:
+  - If a tier's new count deviates **more than 15%** from its currently published
+    count, publish is aborted and a GitHub issue titled
+    `blocklist count anomaly: <tier>` is opened (or updated) with the old/new counts,
+    deviation, and per-source contributions. A source going empty or rogue never
+    ships silently.
+  - Must-resolve, capacity, or format/count guards failing likewise abort publish and
+    open/update an issue; nothing is committed.
+  - On success the workflow rotates
+    `docs/firmware/lists/<tier>/blocklist.bin` → `blocklist.prev.bin`, writes the new
+    `blocklist.bin` and `docs/firmware/lists/<tier>/list-manifest.json`
+    (`tier`, `count`, `bytes`, `sha256`, `published_at`, `prev_sha256`,
+    `sources`: `name`, `version`, `sha256`, `contributed`), refreshes
+    `lists/manifest.json` provenance, commits and pushes to `main` (which triggers the
+    existing Pages deploy).
+- **Permissions / secrets** — the publish job requests `contents: write` and
+  `issues: write` and uses the automatic `GITHUB_TOKEN`; enable **Settings → Actions →
+  General → Workflow permissions → Read and write permissions**. If `main` is
+  protected, create a fine-grained PAT repository secret named
+  `BLOCKLIST_PUBLISH_TOKEN` (Contents + Issues read/write); the workflow prefers it
+  when present.
+- **Manual dispatch** — `publish=false` (default) runs validation only; `publish=true`
+  runs the full monthly publish path with the same safety gates.
+- **Local hooks** — `tools/make_blocklist.py --tier <tier> --publish-dir DIR` performs
+  the prev rotation and writes `list-manifest.json`; `--prev-count FILE` takes a JSON
+  map (`{"standard": N, "max": N}`) and aborts on a >15% count anomaly before writing
+  outputs.
+- **Repo-growth note** — each publish commits both new tiers plus their rotated
+  `prev` copies: roughly **9.2 MB per publish** (standard 1.78 MB × 2 + max 2.83 MB ×
+  2), on top of git history. A future option is to publish Pages from a GitHub Actions
+  artifact/deployment instead of committing every monthly binary, keeping the git repo
+  small.
+
+---
+
 ## 📂 Source layout
 
 ```
 esp-adblock/
+  .github/workflows/refresh-blocklists.yml  weekly validate + monthly publish CI
   esp-adblock.ino            Wi-Fi STA/provisioning + boot reporting (C++)
   secrets.example.h       upload token + optional DEFAULT_* fallbacks (copy to secrets.h)
   partitions/custom8.csv  8 MB OTA partition table (C5 / S3)
@@ -371,6 +420,13 @@ esp-adblock/
 ---
 
 ## 📝 Release Notes
+
+### M9a (automation)
+- **Scheduled blocklist refresh** — `.github/workflows/refresh-blocklists.yml`:
+  weekly validate job (fresh fetch + guards, never commits) and monthly/manual publish
+  job with a >15% count-anomaly gate (opens/updates `blocklist count anomaly: <tier>`
+  issue and aborts), prev-artifact rotation, `list-manifest.json`, and provenance
+  updates; see [Blocklist Release Cadence](#-blocklist-release-cadence).
 
 ### M7 (multi-board, in progress — v1.1.0 gated on hardware sign-offs)
 - **Six-board matrix** — `esp32c5` (shipping/tested), `esp32`, `esp32c3`,

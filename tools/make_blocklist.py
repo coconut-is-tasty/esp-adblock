@@ -31,6 +31,7 @@ import ipaddress
 import json
 import os
 import re
+import shutil
 import ssl
 import struct
 import sys
@@ -65,6 +66,7 @@ LOCAL_ONLY_NAMES = {
 }
 
 MIN_DECLARED_RATIO = 0.95
+COUNT_ANOMALY_THRESHOLD = 0.15
 MIGRATED_URL_PATTERNS = (
     re.compile(r"/wildcard/[^/]+-onlydomains\.txt$"),
     re.compile(r"/domainswild2_[^/]+\.txt$"),
@@ -411,6 +413,152 @@ def iso_mtime(path: str) -> str:
         ts, datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+def count_deviation_fraction(prev_count, new_count):
+    """Absolute fractional change from prev_count, or None without a baseline."""
+    if prev_count is None:
+        return None
+    if prev_count <= 0:
+        return 0.0 if new_count == 0 else float("inf")
+    return abs(new_count - prev_count) / float(prev_count)
+
+
+def is_count_anomaly(prev_count, new_count,
+                     threshold=COUNT_ANOMALY_THRESHOLD):
+    """True when the new count moves more than `threshold` from the published one.
+
+    Exactly 15% is allowed; only a strictly greater deviation is an anomaly.
+    A missing/None baseline (first publish) is never an anomaly.
+    """
+    deviation = count_deviation_fraction(prev_count, new_count)
+    if deviation is None:
+        return False
+    return deviation > threshold
+
+
+def load_prev_counts(path: str):
+    """Load the CI previous-count hook: {"standard": N, "max": N} (null allowed)."""
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            data = json.load(f)
+    except OSError as e:
+        raise BlocklistError("cannot read --prev-count %s: %s" % (path, e))
+    except ValueError as e:
+        raise BlocklistError("invalid JSON in --prev-count %s: %s" % (path, e))
+    if not isinstance(data, dict):
+        raise BlocklistError("--prev-count must be a JSON object keyed by tier")
+    out = {}
+    for tier, value in data.items():
+        if tier not in ("standard", "max"):
+            continue
+        if value is None:
+            out[tier] = None
+        elif isinstance(value, bool) or not isinstance(value, int) or value < 0:
+            raise BlocklistError(
+                "--prev-count[%r] must be a non-negative integer or null" % tier)
+        else:
+            out[tier] = value
+    return out
+
+
+def source_contributions(records):
+    """Per-source contribution rows used by anomaly reports/issue bodies."""
+    return [{
+        "name": r.get("name") or r.get("cache_file"),
+        "cache_file": r.get("cache_file"),
+        "contributed": r.get("contributed_unique", 0),
+        "declared": r.get("declared_entries"),
+        "status": r.get("status", "used"),
+    } for r in records]
+
+
+def format_count_anomaly(tier, prev_count, new_count, records,
+                         threshold=COUNT_ANOMALY_THRESHOLD):
+    deviation = count_deviation_fraction(prev_count, new_count)
+    pct = "inf" if deviation == float("inf") else "%.1f%%" % (deviation * 100.0)
+    contribs = ", ".join(
+        "%s=%d" % (c["name"], c["contributed"])
+        for c in source_contributions(records))
+    return (
+        "blocklist count anomaly: %s prev=%d new=%d deviation=%s "
+        "(threshold >%.0f%%); per-source contributions: %s" %
+        (tier, prev_count, new_count, pct, threshold * 100.0,
+         contribs or "-"))
+
+
+def list_manifest_sources(records):
+    """Pure mapping for docs/firmware/lists/<tier>/list-manifest.json sources."""
+    return [{
+        "name": r["name"],
+        "version": r.get("version_string_from_header"),
+        "sha256": r["sha256"],
+        "contributed": r.get("contributed_unique", 0),
+    } for r in records]
+
+
+def build_list_manifest(tier, count, bin_bytes, sha256, published_at,
+                        prev_sha256, sources):
+    """Pure list-manifest schema shared by publishing and host tests."""
+    return {
+        "tier": tier,
+        "count": count,
+        "bytes": bin_bytes,
+        "sha256": sha256,
+        "published_at": published_at,
+        "prev_sha256": prev_sha256,
+        "sources": list(sources),
+    }
+
+
+def plan_publish_rotation(publish_dir, current_exists, current_sha256):
+    """Pure rotation plan for the currently published tier artifact."""
+    return {
+        "bin_path": os.path.join(publish_dir, "blocklist.bin"),
+        "prev_path": os.path.join(publish_dir, "blocklist.prev.bin"),
+        "manifest_path": os.path.join(publish_dir, "list-manifest.json"),
+        "rotate_prev": bool(current_exists),
+        "prev_sha256": current_sha256 if current_exists else None,
+    }
+
+
+def publish_tier_artifacts(publish_dir, tier, new_bin_path, final_count,
+                           bin_bytes, bin_sha, records, published_at=None):
+    """Rotate the old tier bin to .prev and install the new bin + list manifest."""
+    os.makedirs(publish_dir, exist_ok=True)
+    bin_path = os.path.join(publish_dir, "blocklist.bin")
+    if os.path.abspath(new_bin_path) == os.path.abspath(bin_path):
+        raise BlocklistError(
+            "--out must not point at --publish-dir/blocklist.bin")
+    current_exists = os.path.exists(bin_path)
+    current_sha = sha256_file(bin_path) if current_exists else None
+    plan = plan_publish_rotation(publish_dir, current_exists, current_sha)
+
+    tmp_bin = bin_path + ".new.tmp"
+    shutil.copyfile(new_bin_path, tmp_bin)
+    if sha256_file(tmp_bin) != bin_sha:
+        raise BlocklistError("published bin hash mismatch while staging")
+    if plan["rotate_prev"]:
+        tmp_prev = plan["prev_path"] + ".tmp"
+        shutil.copyfile(bin_path, tmp_prev)
+        os.replace(tmp_prev, plan["prev_path"])
+    os.replace(tmp_bin, bin_path)
+
+    if published_at is None:
+        published_at = datetime.datetime.now(
+            datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    manifest = build_list_manifest(
+        tier, final_count, bin_bytes, bin_sha, published_at,
+        plan["prev_sha256"], list_manifest_sources(records))
+    tmp_manifest = plan["manifest_path"] + ".tmp"
+    with open(tmp_manifest, "w", encoding="utf-8") as f:
+        json.dump(manifest, f, indent=2, sort_keys=False)
+        f.write("\n")
+    os.replace(tmp_manifest, plan["manifest_path"])
+    print("[publish] %s/blocklist.bin sha256=%s prev_sha256=%s" %
+          (publish_dir, bin_sha,
+           plan["prev_sha256"] if plan["prev_sha256"] else "-"))
+    return manifest
+
+
 def load_tiers(path: str):
     with open(path, "r", encoding="utf-8") as f:
         cfg = json.load(f)
@@ -581,6 +729,10 @@ def build_tier(args):
         raise BlocklistError("unknown tier %r" % args.tier)
     cfg = cfg_all[args.tier]
 
+    prev_count_path = getattr(args, "prev_count", None)
+    prev_counts = load_prev_counts(prev_count_path) if prev_count_path else None
+    publish_dir = getattr(args, "publish_dir", None)
+
     sources_path = args.sources or os.path.join(
         LISTS_DIR, "sources.%s.txt" % args.tier)
     sources = load_sources_file(sources_path)
@@ -592,6 +744,10 @@ def build_tier(args):
     else:
         out_path = os.path.join(_REPO_ROOT, "data",
                                 "blocklist-%s.bin" % args.tier)
+    if publish_dir and os.path.abspath(out_path) == os.path.abspath(
+            os.path.join(publish_dir, "blocklist.bin")):
+        raise BlocklistError(
+            "--out must not point at --publish-dir/blocklist.bin")
 
     allow = load_exclude(allow_path)
     must = load_must_resolve(must_path)
@@ -644,6 +800,12 @@ def build_tier(args):
 
     result = compute_tier(args.tier, cfg, records, allow, must)
     final_domains = result["final_domains"]
+
+    if prev_counts is not None:
+        prev_n = prev_counts.get(args.tier)
+        if is_count_anomaly(prev_n, result["final_count"]):
+            raise BlocklistError(format_count_anomaly(
+                args.tier, prev_n, result["final_count"], records))
 
     bin_bytes, bin_sha = write_tier_bin(out_path, final_domains)
 
@@ -757,6 +919,11 @@ def build_tier(args):
         json.dump(manifest, f, indent=2, sort_keys=False)
         f.write("\n")
 
+    if publish_dir:
+        publish_tier_artifacts(
+            publish_dir, args.tier, out_path, result["final_count"],
+            bin_bytes, bin_sha, all_records)
+
     # Report table.
     pct = 100.0 * result["final_count"] / cfg["hard_cap"]
     used = ",".join(r["name"] for r in result["active"])
@@ -865,6 +1032,13 @@ def main() -> int:
                     help="must-resolve file (default lists/must_resolve.txt)")
     ap.add_argument("--manifest", help="manifest path (default lists/manifest.json)")
     ap.add_argument("--cache-dir", help="cache directory (default lists/cache)")
+    ap.add_argument("--publish-dir",
+                    help="publish tier blocklist.bin + list-manifest.json here; "
+                         "rotates the old bin to blocklist.prev.bin")
+    ap.add_argument("--prev-count",
+                    help="JSON mapping of previously published counts, e.g. "
+                         '{"standard": 222415, "max": 354360}; aborts on >15%% '
+                         "deviation")
     # Legacy single-file options (preserved)
     ap.add_argument("--input", help="hosts/plain file to parse (legacy mode)")
     ap.add_argument("--fetch", action="store_true",

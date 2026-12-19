@@ -25,7 +25,16 @@ M8c streaming /upload: header-first 16-byte validation before any erase, per-boa
 board_config/partition (8 MB 6,225,920 B, 4 MB 2,424,832 B; HTTP 413 naming limit; chunked 411),
 4 KB staging stream (flat RAM, no full-body alloc), erase only ceil(len/4096)*4096 sectors in
 WDT-safe chunks, lookup mutex held across swap (DNS pauses during upload), abort invalidates
-partial table; site tier limits + /upload 413 row + swap-pause docs.
+partial table; site tier limits + /upload 413 row + swap-pause docs. M9a scheduled refresh CI:
+.github/workflows/refresh-blocklists.yml validate weekly (cron 0 5 * * 1 + PR tools/lists; fresh
+fetch both tiers + all guards, no commit, summary names failing source/guard) + publish monthly
+(cron 0 5 1 * * + workflow_dispatch publish boolean; >15% count anomaly/must-resolve/capacity
+gates abort publish + open issue "blocklist count anomaly: <tier>" with old/new + per-source
+contributions; success rotates blocklist.bin -> blocklist.prev.bin, writes list-manifest.json,
+updates lists/manifest.json, commits/pushes main with contents:write triggering Pages; GITHUB_TOKEN
+needs repo Actions Read+write, optional BLOCKLIST_PUBLISH_TOKEN PAT secret if main protected;
+make_blocklist.py adds --publish-dir + --prev-count hooks; tests for gate + rotation; README/AGENTS
+release cadence + ~9.2 MB/publish repo-growth + future Pages-from-Actions note).
 BLOCKLIST: standard 222,415 domains = 1,779,336 B (16-byte header + 222,415 x 8); max 354,360 =
 2,834,896 B (8 MB boards only; 4 MB boards reject it). Manifest records distribution_license=GPL-3.0
 and corresponding_source per tier. Shared bins: docs/firmware/lists/{standard,max}/blocklist.bin.
@@ -120,6 +129,38 @@ below). Other boards not yet owned.
 - Desk C5 reflashed with rebuilt `app.bin`: `[psram] boot: heap_caps total=8388608 B (8.0 MB)`,
   `[cache] 512 entries x 544 B = 278528 B in PSRAM`, heap 147,904 B, `psram_free=8103216`,
   `blocklist=222415`, no TWDT error.
+
+## M9a release cadence + CI (2026-12-19)
+
+- Workflow `.github/workflows/refresh-blocklists.yml` has two jobs:
+  - **validate**: weekly `cron '0 5 * * 1'` and pull requests touching `tools/**` or
+    `lists/**`. Fresh fetch (`--refresh`, no cache), builds both tiers, runs capacity,
+    must-resolve, declared-count >=95%, and wildcard-drift guards. Never commits; on failure the
+    workflow fails and writes a job summary naming the failing source/guard.
+  - **publish**: monthly `cron '0 5 1 * *'` and `workflow_dispatch` with boolean `publish`
+    (`false` = validate only). Fresh fetch/stage-build both tiers; safety gates check >15%
+    count deviation against the currently published tier count (opens/updates GitHub issue
+    titled `blocklist count anomaly: <tier>` with old/new counts + per-source contributions and
+    aborts), and abort + issue on guard/capacity failures. On success rotates
+    `docs/firmware/lists/<tier>/blocklist.bin` -> `blocklist.prev.bin`, writes the new
+    `blocklist.bin` + `list-manifest.json` (`tier,count,bytes,sha256,published_at,prev_sha256,
+    sources[{name,version,sha256,contributed}]`), refreshes `lists/manifest.json`, commits and
+    pushes to `main`; the push triggers the existing Pages redeploy.
+- Secret/permission setup: job uses `contents: write` + `issues: write` with the automatic
+  `GITHUB_TOKEN`; repo must enable Settings -> Actions -> General -> Workflow permissions ->
+  Read and write permissions. Optional fine-grained PAT repository secret
+  `BLOCKLIST_PUBLISH_TOKEN` (Contents + Issues read/write) is preferred when present (needed if
+  `main` is protected).
+- `tools/make_blocklist.py` adds only `--publish-dir DIR` (rotation + list-manifest) and
+  `--prev-count FILE` (JSON `{"standard":N,"max":N}` hook; >15% deviation aborts before writing
+  outputs). Pure helpers + tests in `tests/test_blocklist_pipeline.py` cover the anomaly gate
+  (exactly 15% allowed, >15% blocked) and prev rotation/list-manifest schema.
+- Repo growth: ~9.2 MB per publish including rotated prev copies (standard 1.78 MB x2 + max
+  2.83 MB x2); future option is Pages-from-Actions artifact deployment instead of committing
+  every monthly binary.
+- Phase 2/M9b has NOT started yet (pause between phases); lead commit:
+  `M9a: scheduled blocklist refresh CI (validate weekly, publish monthly) with anomaly gate +
+  prev rotation + list manifests`.
 
 ## Verified baseline (Step 0, 2026-12-18)
 

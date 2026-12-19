@@ -446,5 +446,196 @@ class HeaderRoundTripTests(unittest.TestCase):
                           t["corresponding_source"]["source_sha256"])
 
 
+class PublishGateAndRotationTests(unittest.TestCase):
+    def test_count_anomaly_gate_threshold_and_directions(self):
+        # Exactly 15% is allowed; strictly greater than 15% is an anomaly.
+        self.assertFalse(mb.is_count_anomaly(1000, 1150))
+        self.assertTrue(mb.is_count_anomaly(1000, 1151))
+        self.assertFalse(mb.is_count_anomaly(1000, 850))
+        self.assertTrue(mb.is_count_anomaly(1000, 849))
+        # First publish / missing baseline never trips the gate.
+        self.assertFalse(mb.is_count_anomaly(None, 222415))
+        # A published count of zero cannot absorb any positive result.
+        self.assertTrue(mb.is_count_anomaly(0, 1))
+        self.assertIsNone(mb.count_deviation_fraction(None, 5))
+
+    def test_format_count_anomaly_names_counts_and_contributions(self):
+        records = [
+            {"name": "stevenblack", "cache_file": "stevenblack.txt",
+             "contributed_unique": 45000, "declared_entries": 91974,
+             "status": "used"},
+            {"name": "oisd_small", "cache_file": "oisd_small.txt",
+             "contributed_unique": 0, "declared_entries": 69234,
+             "status": "dropped-cap"},
+        ]
+        msg = mb.format_count_anomaly("standard", 222415, 300000, records)
+        self.assertIn("blocklist count anomaly: standard", msg)
+        self.assertIn("prev=222415", msg)
+        self.assertIn("new=300000", msg)
+        self.assertIn("stevenblack=45000", msg)
+        self.assertIn("oisd_small=0", msg)
+
+    def test_load_prev_counts_hook_validates_shape(self):
+        with tempfile.TemporaryDirectory() as td:
+            good = os.path.join(td, "good.json")
+            with open(good, "w", encoding="utf-8") as f:
+                json.dump({"standard": 222415, "max": None}, f)
+            self.assertEqual(mb.load_prev_counts(good),
+                             {"standard": 222415, "max": None})
+            bad = os.path.join(td, "bad.json")
+            with open(bad, "w", encoding="utf-8") as f:
+                json.dump({"standard": True}, f)
+            with self.assertRaises(mb.BlocklistError):
+                mb.load_prev_counts(bad)
+
+    def _build_args(self, td, domains, prev_path=None, publish_dir=None):
+        cache = os.path.join(td, "cache")
+        os.makedirs(cache, exist_ok=True)
+        with open(os.path.join(cache, "src.txt"), "w", encoding="utf-8") as f:
+            for d in domains:
+                f.write("bare.%s\n" % d)
+        sources = os.path.join(td, "sources.txt")
+        with open(sources, "w", encoding="utf-8") as f:
+            f.write("domains https://example.invalid/src src.txt\n")
+        allow = os.path.join(td, "allow.txt")
+        open(allow, "w").close()
+        must = os.path.join(td, "must.txt")
+        open(must, "w").close()
+        tiers = os.path.join(td, "tiers.json")
+        with open(tiers, "w", encoding="utf-8") as f:
+            json.dump({"standard": {"target": 100, "hard_cap": 100,
+                                    "region_bytes": 16 + 800},
+                       "max": {"target": 100, "hard_cap": 100,
+                               "region_bytes": 16 + 800}}, f)
+        args = type("Args", (), {
+            "tier": "standard", "sources": sources,
+            "tiers_file": tiers, "allowlist": allow,
+            "must_resolve": must,
+            "manifest": os.path.join(td, "lists-manifest.json"),
+            "out": os.path.join(td, "out.bin"),
+            "cache_dir": cache, "offline": True,
+            "refresh": False, "insecure": False,
+        })()
+        if prev_path is not None:
+            args.prev_count = prev_path
+        if publish_dir is not None:
+            args.publish_dir = publish_dir
+        return args
+
+    def test_prev_count_hook_aborts_anomaly_before_outputs(self):
+        with tempfile.TemporaryDirectory() as td:
+            prev_path = os.path.join(td, "prev.json")
+            with open(prev_path, "w", encoding="utf-8") as f:
+                json.dump({"standard": 10}, f)
+            pub = os.path.join(td, "published")
+            args = self._build_args(
+                td, ["d%02d.example" % i for i in range(20)],
+                prev_path=prev_path, publish_dir=pub)
+            with self.assertRaises(mb.BlocklistError) as cm:
+                with contextlib.redirect_stdout(io.StringIO()):
+                    mb.build_tier(args)
+            msg = str(cm.exception)
+            self.assertIn("count anomaly: standard", msg)
+            self.assertIn("prev=10", msg)
+            self.assertIn("new=20", msg)
+            self.assertIn("src=20", msg)
+            self.assertFalse(os.path.exists(args.out))
+            self.assertFalse(os.path.exists(args.manifest))
+            self.assertFalse(os.path.exists(pub))
+
+            # Within the 15% threshold the build and publish proceed.
+            with open(prev_path, "w", encoding="utf-8") as f:
+                json.dump({"standard": 18}, f)
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(mb.build_tier(args), 0)
+            self.assertTrue(os.path.exists(args.out))
+            self.assertTrue(os.path.exists(
+                os.path.join(pub, "blocklist.bin")))
+            self.assertTrue(os.path.exists(
+                os.path.join(pub, "list-manifest.json")))
+
+    def test_publish_rotation_and_list_manifest_schema(self):
+        records = [{
+            "name": "hagezi_multi",
+            "version_string_from_header": "2026.1218.0744.58",
+            "sha256": "1" * 64,
+            "contributed_unique": 168522,
+        }, {
+            "name": "oisd_small",
+            "version_string_from_header": "202612180905",
+            "sha256": "2" * 64,
+            "contributed_unique": 8787,
+        }]
+        with tempfile.TemporaryDirectory() as td:
+            pub = os.path.join(td, "standard")
+            new1 = os.path.join(td, "new-standard-1.bin")
+            with open(new1, "wb") as f:
+                f.write(b"ESPH-new-tier-1")
+            with open(new1, "rb") as f:
+                data1 = f.read()
+            sha1 = hashlib.sha256(data1).hexdigest()
+
+            # First publish: no previous artifact to rotate.
+            m1 = mb.publish_tier_artifacts(
+                pub, "standard", new1, 20, len(data1), sha1, records,
+                published_at="2026-12-19T05:00:00Z")
+            self.assertFalse(os.path.exists(
+                os.path.join(pub, "blocklist.prev.bin")))
+            self.assertIsNone(m1["prev_sha256"])
+            self.assertEqual(
+                set(m1.keys()),
+                {"tier", "count", "bytes", "sha256", "published_at",
+                 "prev_sha256", "sources"})
+            self.assertEqual(m1["sources"], [{
+                "name": "hagezi_multi",
+                "version": "2026.1218.0744.58",
+                "sha256": "1" * 64,
+                "contributed": 168522,
+            }, {
+                "name": "oisd_small",
+                "version": "202612180905",
+                "sha256": "2" * 64,
+                "contributed": 8787,
+            }])
+            with open(os.path.join(pub, "blocklist.bin"), "rb") as f:
+                self.assertEqual(f.read(), data1)
+            with open(os.path.join(pub, "list-manifest.json"),
+                      encoding="utf-8") as f:
+                self.assertEqual(json.load(f), m1)
+
+            # Second publish rotates the first bin into blocklist.prev.bin.
+            new2 = os.path.join(td, "new-standard-2.bin")
+            with open(new2, "wb") as f:
+                f.write(b"ESPH-new-tier-2-longer")
+            with open(new2, "rb") as f:
+                data2 = f.read()
+            sha2 = hashlib.sha256(data2).hexdigest()
+            m2 = mb.publish_tier_artifacts(
+                pub, "standard", new2, 21, len(data2), sha2, records,
+                published_at="2027-01-01T05:00:00Z")
+            self.assertEqual(m2["prev_sha256"], sha1)
+            with open(os.path.join(pub, "blocklist.prev.bin"), "rb") as f:
+                self.assertEqual(f.read(), data1)
+            with open(os.path.join(pub, "blocklist.bin"), "rb") as f:
+                self.assertEqual(f.read(), data2)
+            with open(os.path.join(pub, "list-manifest.json"),
+                      encoding="utf-8") as f:
+                self.assertEqual(json.load(f), m2)
+
+    def test_plan_publish_rotation_is_pure(self):
+        p0 = mb.plan_publish_rotation("/tmp/pub/standard", False, None)
+        self.assertFalse(p0["rotate_prev"])
+        self.assertIsNone(p0["prev_sha256"])
+        self.assertEqual(p0["bin_path"],
+                         "/tmp/pub/standard/blocklist.bin")
+        self.assertEqual(p0["prev_path"],
+                         "/tmp/pub/standard/blocklist.prev.bin")
+        self.assertEqual(p0["manifest_path"],
+                         "/tmp/pub/standard/list-manifest.json")
+        p1 = mb.plan_publish_rotation("/tmp/pub/standard", True, "abc123")
+        self.assertTrue(p1["rotate_prev"])
+        self.assertEqual(p1["prev_sha256"], "abc123")
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

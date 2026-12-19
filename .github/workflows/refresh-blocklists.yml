@@ -1,0 +1,364 @@
+name: Refresh blocklists
+
+on:
+  schedule:
+    - cron: '0 5 * * 1'   # weekly validation (Mondays 05:00 UTC)
+    - cron: '0 5 1 * *'   # monthly publish (1st 05:00 UTC)
+  pull_request:
+    paths:
+      - 'tools/**'
+      - 'lists/**'
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: 'Publish refreshed tiers to docs/firmware/lists (false = validate only)'
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: refresh-blocklists-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    if: >-
+      github.event_name == 'pull_request' ||
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'schedule' && github.event.schedule == '0 5 * * 1')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Fetch sources fresh and build both tiers (all guards)
+        shell: bash
+        run: |
+          set -uo pipefail
+          mkdir -p "$RUNNER_TEMP/validate"
+          log="$RUNNER_TEMP/validate.log"
+          : > "$log"
+          failed=0
+          for tier in standard max; do
+            tierlog="$RUNNER_TEMP/validate-$tier.log"
+            echo "::group::validate $tier (fresh fetch + guards)"
+            python3 tools/make_blocklist.py --tier "$tier" --refresh \
+              --out "$RUNNER_TEMP/validate/$tier/blocklist.bin" \
+              --manifest "$RUNNER_TEMP/validate/lists-manifest.json" \
+              > "$tierlog" 2>&1
+            rc=$?
+            cat "$tierlog"
+            cat "$tierlog" >> "$log"
+            echo "::endgroup::"
+            if [ "$rc" -ne 0 ]; then
+              echo "::error title=blocklist validation failed::$tier fresh fetch/build/guards failed"
+              failed=1
+            fi
+          done
+          if [ "$failed" -ne 0 ]; then
+            {
+              echo "## Blocklist validation failed"
+              echo ""
+              echo "Fresh fetch, build, or a guard failed. Failing source/guard lines:"
+              echo ""
+              echo '```text'
+              grep -hE '^FAIL:|format drift|must-resolve|hard_cap|wildcard|fetch failed|TLS cert|empty download' "$RUNNER_TEMP"/validate-*.log | tail -40 || true
+              echo '```'
+              for tier in standard max; do
+                echo ""
+                echo "<details><summary>$tier log tail</summary>"
+                echo ""
+                echo '```text'
+                tail -40 "$RUNNER_TEMP/validate-$tier.log" || true
+                echo '```'
+                echo ""
+                echo "</details>"
+              done
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+          {
+            echo "## Blocklist validation passed"
+            echo ""
+            echo "Fresh fetch + both tiers built; capacity, must-resolve, declared-count >=95%, and wildcard guards passed. Nothing was committed."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  publish:
+    if: >-
+      (github.event_name == 'schedule' && github.event.schedule == '0 5 1 * *') ||
+      (github.event_name == 'workflow_dispatch' && inputs.publish == true)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      issues: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          token: ${{ secrets.BLOCKLIST_PUBLISH_TOKEN || secrets.GITHUB_TOKEN }}
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Resolve previous published counts
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+
+          root = os.environ["GITHUB_WORKSPACE"]
+          fallback = {}
+          mpath = os.path.join(root, "lists", "manifest.json")
+          if os.path.exists(mpath):
+              with open(mpath, encoding="utf-8") as f:
+                  fallback = json.load(f).get("tiers", {})
+          counts = {}
+          for tier in ("standard", "max"):
+              count = None
+              lpath = os.path.join(root, "docs", "firmware", "lists", tier, "list-manifest.json")
+              if os.path.exists(lpath):
+                  with open(lpath, encoding="utf-8") as f:
+                      count = json.load(f).get("count")
+              if count is None:
+                  raw = fallback.get(tier, {})
+                  if isinstance(raw, dict) and isinstance(raw.get("count"), int):
+                      count = raw.get("count")
+              counts[tier] = count
+          out = os.path.join(os.environ["RUNNER_TEMP"], "prev-counts.json")
+          with open(out, "w", encoding="utf-8") as f:
+              json.dump(counts, f, indent=2, sort_keys=True)
+          print("previous published counts:", json.dumps(counts, sort_keys=True))
+          PY
+
+      - name: Fetch sources fresh and stage-build both tiers
+        id: stage
+        shell: bash
+        run: |
+          set -uo pipefail
+          rm -rf "$RUNNER_TEMP/stage" "$RUNNER_TEMP"/stage-*.log
+          mkdir -p "$RUNNER_TEMP/stage"
+          python3 - <<'PY'
+          import json
+          import os
+          import subprocess
+          import sys
+
+          temp = os.environ["RUNNER_TEMP"]
+          root = os.environ["GITHUB_WORKSPACE"]
+          status = {}
+          for tier in ("standard", "max"):
+              log = os.path.join(temp, "stage-%s.log" % tier)
+              out = os.path.join(temp, "stage", tier, "blocklist.bin")
+              cmd = [
+                  sys.executable, "tools/make_blocklist.py", "--tier", tier, "--refresh",
+                  "--out", out,
+                  "--manifest", os.path.join(temp, "stage", "lists-manifest.json"),
+              ]
+              print("::group::stage %s (fresh fetch + guards)" % tier)
+              with open(log, "w", encoding="utf-8") as lf:
+                  proc = subprocess.run(cmd, cwd=root, stdout=lf, stderr=subprocess.STDOUT)
+              with open(log, encoding="utf-8", errors="replace") as lf:
+                  print(lf.read())
+              print("::endgroup::")
+              status[tier] = {"returncode": proc.returncode, "log": log, "out": out}
+          with open(os.path.join(temp, "stage-status.json"), "w", encoding="utf-8") as f:
+              json.dump(status, f, indent=2)
+          PY
+
+      - name: Evaluate publish safety gates
+        id: gate
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          import sys
+
+          sys.path.insert(0, os.path.join(os.environ["GITHUB_WORKSPACE"], "tools"))
+          import make_blocklist as mb
+
+          temp = os.environ["RUNNER_TEMP"]
+          with open(os.path.join(temp, "stage-status.json"), encoding="utf-8") as f:
+              status = json.load(f)
+          with open(os.path.join(temp, "prev-counts.json"), encoding="utf-8") as f:
+              prev = json.load(f)
+          manifest_path = os.path.join(temp, "stage", "lists-manifest.json")
+          staged = {}
+          if os.path.exists(manifest_path):
+              with open(manifest_path, encoding="utf-8") as f:
+                  staged = json.load(f).get("tiers", {})
+          blockers = []
+          for tier in ("standard", "max"):
+              st = status.get(tier, {})
+              log_path = st.get("log")
+              log = ""
+              if log_path and os.path.exists(log_path):
+                  with open(log_path, encoding="utf-8", errors="replace") as f:
+                      log = f.read()
+              entry = staged.get(tier)
+              if st.get("returncode") != 0 or not entry:
+                  fail_lines = [
+                      ln for ln in log.splitlines()
+                      if ln.startswith("FAIL:")
+                      or "format drift" in ln
+                      or "must-resolve" in ln
+                      or "wildcard" in ln
+                      or "fetch failed" in ln
+                      or "hard_cap" in ln
+                  ]
+                  details = "\n".join(fail_lines[-20:]) or "\n".join(log.splitlines()[-30:])
+                  blockers.append({
+                      "tier": tier,
+                      "title": "blocklist publish blocked: %s" % tier,
+                      "body": (
+                          "Publish aborted for tier `%s`: fresh fetch, build, or a guard "
+                          "failed. No files were committed.\n\n```text\n%s\n```\n\n"
+                          "Inspect the failing source/guard above, fix it, then re-run publish."
+                          % (tier, details[-6000:])),
+                  })
+                  continue
+              new_count = entry.get("final_count", entry.get("count", 0))
+              old_count = prev.get(tier)
+              if mb.is_count_anomaly(old_count, new_count):
+                  dev = mb.count_deviation_fraction(old_count, new_count)
+                  pct = "infinite" if dev == float("inf") else "%.2f%%" % (dev * 100.0)
+                  src_lines = []
+                  for s in entry.get("sources", []):
+                      src_lines.append(
+                          "- `%s` (`%s`): contributed %s, declared %s, status %s"
+                          % (s.get("name"), s.get("cache_file", "?"),
+                             s.get("contributed_unique", 0),
+                             s.get("declared_entries", "?"),
+                             s.get("status", "?")))
+                  body = (
+                      "Publish aborted for tier `%s`: the new count deviates more than 15%% "
+                      "from the currently published count. No files were committed.\n\n"
+                      "- previous published count: **%s**\n"
+                      "- new count: **%s**\n"
+                      "- deviation: **%s** (threshold >15%%)\n\n"
+                      "Per-source contributions:\n%s\n\n"
+                      "A source may have gone empty, changed format, or turned rogue. "
+                      "Inspect the upstream source(s), then re-run publish."
+                      % (tier, old_count, new_count, pct,
+                         "\n".join(src_lines) or "- none"))
+                  blockers.append({
+                      "tier": tier,
+                      "title": "blocklist count anomaly: %s" % tier,
+                      "body": body,
+                  })
+                  continue
+              hard_cap = entry.get("hard_cap")
+              region_bytes = entry.get("region_bytes")
+              bin_bytes = entry.get("bin_bytes", entry.get("bytes"))
+              capacity_bad = (
+                  not isinstance(new_count, int)
+                  or not isinstance(hard_cap, int)
+                  or new_count > hard_cap
+                  or not isinstance(bin_bytes, int)
+                  or not isinstance(region_bytes, int)
+                  or bin_bytes > region_bytes
+                  or bin_bytes != 16 + 8 * new_count)
+              if capacity_bad:
+                  blockers.append({
+                      "tier": tier,
+                      "title": "blocklist capacity guard failed: %s" % tier,
+                      "body": (
+                          "Publish aborted for tier `%s`: capacity/ESPH size guard failed "
+                          "(count=%s hard_cap=%s bin_bytes=%s region_bytes=%s). "
+                          "No files were committed."
+                          % (tier, new_count, hard_cap, bin_bytes, region_bytes)),
+                  })
+          report = {"blocked": bool(blockers), "blockers": blockers}
+          with open(os.path.join(temp, "publish-report.json"), "w", encoding="utf-8") as f:
+              json.dump(report, f, indent=2)
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as f:
+              f.write("blocked=%s\n" % ("true" if blockers else "false"))
+          if blockers:
+              print("Publish blocked:")
+              for b in blockers:
+                  print("- " + b["title"])
+              with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as f:
+                  f.write("## Blocklist publish blocked\n\n")
+                  for b in blockers:
+                      f.write("### %s\n\n%s\n\n" % (b["title"], b["body"]))
+          else:
+              with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as f:
+                  f.write("## Blocklist publish safety gates passed\n\n")
+          PY
+
+      - name: Open issue for publish blockers
+        if: success() && steps.gate.outputs.blocked == 'true'
+        uses: actions/github-script@v7
+        env:
+          PUBLISH_REPORT: ${{ runner.temp }}/publish-report.json
+        with:
+          script: |
+            const fs = require('fs');
+            const report = JSON.parse(fs.readFileSync(process.env.PUBLISH_REPORT, 'utf8'));
+            const { owner, repo } = context.repo;
+            const open = await github.paginate(github.rest.issues.listForRepo, {
+              owner, repo, state: 'open', per_page: 100
+            });
+            for (const blocker of report.blockers) {
+              const existing = open.find((i) => !i.pull_request && i.title === blocker.title);
+              if (existing) {
+                await github.rest.issues.createComment({
+                  owner, repo, issue_number: existing.number, body: blocker.body
+                });
+                core.info(`Commented on existing issue #${existing.number}: ${blocker.title}`);
+              } else {
+                const created = await github.rest.issues.create({
+                  owner, repo, title: blocker.title, body: blocker.body
+                });
+                core.info(`Opened issue #${created.data.number}: ${blocker.title}`);
+              }
+            }
+
+      - name: Abort publish on safety gate failure
+        if: success() && steps.gate.outputs.blocked == 'true'
+        shell: bash
+        run: |
+          echo "Publish aborted by safety gate; issue(s) opened/updated." >&2
+          exit 1
+
+      - name: Rotate prev and publish both tiers
+        if: success() && steps.gate.outputs.blocked != 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          for tier in standard max; do
+            python3 tools/make_blocklist.py --tier "$tier" --prefer-cache \
+              --out "data/blocklist-${tier}.bin" \
+              --manifest lists/manifest.json \
+              --publish-dir "docs/firmware/lists/${tier}" \
+              --prev-count "$RUNNER_TEMP/prev-counts.json"
+          done
+
+      - name: Commit and push refreshed blocklists
+        if: success() && steps.gate.outputs.blocked != 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/firmware/lists lists/manifest.json
+          if git diff --cached --quiet; then
+            echo "No blocklist publish changes to commit."
+            exit 0
+          fi
+          git commit -m "chore(blocklist): publish refreshed tiers ($(date -u +%F))"
+          git push origin HEAD:main
