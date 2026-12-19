@@ -13,6 +13,7 @@ import unittest
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO_ROOT, "tools"))
 import make_blocklist as mb  # noqa: E402
+import gen_embedded as ge  # noqa: E402
 
 
 class NormalizeTests(unittest.TestCase):
@@ -635,6 +636,51 @@ class PublishGateAndRotationTests(unittest.TestCase):
         p1 = mb.plan_publish_rotation("/tmp/pub/standard", True, "abc123")
         self.assertTrue(p1["rotate_prev"])
         self.assertEqual(p1["prev_sha256"], "abc123")
+
+
+class GenEmbeddedTests(unittest.TestCase):
+    def test_read_names_normalizes_and_skips_comments(self):
+        with tempfile.TemporaryDirectory() as td:
+            seed = os.path.join(td, "seed.txt")
+            with open(seed, "w", encoding="utf-8") as f:
+                f.write("# comment\n\nExample.COM.\n  ads.example.com  # tail\n"
+                        "EXAMPLE.com\nbad\n")
+            self.assertEqual(ge.read_names(seed),
+                             {"example.com", "ads.example.com"})
+
+    def test_generated_tables_match_repo_sources(self):
+        must_path = os.path.join(REPO_ROOT, "lists", "must_resolve.txt")
+        must_names = ge.read_names(must_path)
+        self.assertGreaterEqual(len(must_names), 20)
+        self.assertIn("accounts.google.com", must_names)
+        self.assertIn("apple.com", must_names)
+        with tempfile.TemporaryDirectory() as td:
+            out = os.path.join(td, "must_resolve.c")
+            self.assertEqual(ge.write_must_resolve(must_names, out),
+                             len(must_names))
+            with open(out, encoding="utf-8") as f:
+                generated = f.read()
+            with open(os.path.join(REPO_ROOT, "src", "must_resolve.c"),
+                      encoding="utf-8") as f:
+                committed = f.read()
+            self.assertEqual(generated, committed)
+            # Sorted and deduplicated output order.
+            lines = [line for line in generated.splitlines()
+                     if line.startswith('    "')]
+            self.assertEqual(lines, sorted(set(lines)))
+
+            seed = os.path.join(REPO_ROOT, "tools", "seed_domains.txt")
+            names = ge.read_names(seed)
+            out2 = os.path.join(td, "embedded_list.c")
+            self.assertEqual(ge.write_embedded(
+                names, out2, os.path.basename(seed)), len(
+                    {ge.fnv1a64(n.encode("ascii")) for n in names}))
+            with open(out2, encoding="utf-8") as f:
+                generated2 = f.read()
+            with open(os.path.join(REPO_ROOT, "src", "embedded_list.c"),
+                      encoding="utf-8") as f:
+                committed2 = f.read()
+            self.assertEqual(generated2, committed2)
 
 
 if __name__ == "__main__":

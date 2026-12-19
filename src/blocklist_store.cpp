@@ -3,6 +3,7 @@
 #include "blocklist_lookup.h"
 #include "board_config.h"
 #include "flash_upload.h"
+#include "update_verify.h"
 
 #include <Arduino.h>
 #include <esp_partition.h>
@@ -34,6 +35,20 @@ static const uint32_t kEraseChunk = 16u * FU_SECTOR; /* 64 KB per WDT feed */
 static void ensure_lock(void) {
     if (!s_lock) {
         s_lock = xSemaphoreCreateMutex();
+    }
+}
+
+/* Take s_lock, feeding the task watchdog while waiting. During an M9b HTTPS
+ * install the update task holds this mutex across download + flash writes, so
+ * DNS/HTTP callers on the loop task may wait many seconds for the swap. A
+ * blocking portMAX_DELAY take would stop the loop task from feeding TWDT and
+ * trip the 30 s watchdog; wait in 100 ms slices instead. */
+static void lock_take(void) {
+    if (!s_lock) return;
+    if (xSemaphoreTake(s_lock, 0) == pdTRUE) return;
+    bool wdt_user = (esp_task_wdt_status(NULL) == ESP_OK);
+    while (xSemaphoreTake(s_lock, pdMS_TO_TICKS(100)) != pdTRUE) {
+        if (wdt_user) esp_task_wdt_reset();
     }
 }
 
@@ -116,7 +131,7 @@ int blocklist_store_lookup_suffix(const char *norm_name) {
     if (!norm_name) return 0;
     ensure_lock();
     int hit = 0;
-    if (s_lock) xSemaphoreTake(s_lock, portMAX_DELAY);
+    lock_take();
 
     if (s_table && s_count) {
         hit = blocklist_lookup_suffix(s_table, s_count, norm_name);
@@ -160,7 +175,7 @@ int blocklist_store_upload_begin(uint32_t content_len, uint32_t expected_count,
     uint32_t erase = flash_upload_erase_bytes(content_len);
     if (erase == 0 || erase > s_part->size) return -1;
 
-    if (s_lock) xSemaphoreTake(s_lock, portMAX_DELAY);
+    lock_take();
 
     /* 1) Unmap so no lookup can see a half-written region. */
     unmap_locked();
@@ -266,4 +281,137 @@ void blocklist_store_upload_abort(void) {
     if (header_dead) remap_locked();
     if (s_lock) xSemaphoreGive(s_lock);
     s_up_active = false;
+}
+
+/* Shared M9b streaming installer: header-first validation before any erase,
+ * then body bytes through the existing 4 KB fu_stream staging buffer. Used by
+ * both /upload and the HTTPS pull path. */
+int blocklist_install_stream(blocklist_stream_read_fn read_cb, void *ctx,
+                             uint32_t content_len, uint8_t *scratch,
+                             size_t scratch_cap, blocklist_install_result *out) {
+    blocklist_install_result local;
+    memset(&local, 0, sizeof(local));
+    if (out) *out = local;
+    if (!read_cb || !scratch || scratch_cap < FU_HEADER_SIZE)
+        return BLI_ERR_ARGS;
+
+    /* 1) Read ONLY the 16-byte header. No flash access before validation. */
+    size_t got = 0;
+    while (got < FU_HEADER_SIZE) {
+        size_t want = FU_HEADER_SIZE - got;
+        int n = read_cb(scratch + got, want, ctx);
+        if (n < 0) {
+            if (out) *out = local;
+            return BLI_ERR_HEADER_TIMEOUT;
+        }
+        if (n == 0) {
+            if (out) *out = local;
+            return BLI_ERR_HEADER_EOF;
+        }
+        if ((size_t)n > want) {
+            if (out) *out = local;
+            return BLI_ERR_HEADER_TIMEOUT;
+        }
+        got += (size_t)n;
+    }
+
+    fu_header fh;
+    fu_result vr = flash_upload_header(scratch, content_len,
+                                       blocklist_store_capacity(), &fh);
+    if (vr != FU_OK) {
+        local.header_result = (int)vr;
+        if (out) *out = local;
+        return BLI_ERR_HEADER_INVALID;
+    }
+
+    /* 2) Mutex + munmap + erase only the needed sectors. */
+    uint32_t erase_bytes = 0;
+    int r = blocklist_store_upload_begin(content_len, fh.count, &erase_bytes);
+    if (r != 0) {
+        local.begin_result = r;
+        if (out) *out = local;
+        return BLI_ERR_BEGIN;
+    }
+    local.erase_bytes = erase_bytes;
+
+    /* 3) Write the already-read header, then stream the remaining body. */
+    r = blocklist_store_upload_write(scratch, FU_HEADER_SIZE);
+    if (r != 0) {
+        blocklist_store_upload_abort();
+        if (out) *out = local;
+        return BLI_ERR_WRITE;
+    }
+
+    uint32_t remaining = content_len - FU_HEADER_SIZE;
+    while (remaining > 0) {
+        size_t want = (remaining < scratch_cap) ? (size_t)remaining : scratch_cap;
+        int n = read_cb(scratch, want, ctx);
+        if (n <= 0 || (size_t)n > want) {
+            blocklist_store_upload_abort();
+            if (out) *out = local;
+            return BLI_ERR_READ;
+        }
+        r = blocklist_store_upload_write(scratch, (size_t)n);
+        if (r != 0) {
+            blocklist_store_upload_abort();
+            if (out) *out = local;
+            return BLI_ERR_WRITE;
+        }
+        remaining -= (uint32_t)n;
+    }
+
+    /* 4) Flush tail, re-mmap, assert count, release mutex. */
+    uint32_t count = 0;
+    r = blocklist_store_upload_finish(&count);
+    if (r != 0) {
+        local.finish_result = r;
+        if (out) *out = local;
+        return BLI_ERR_FINISH;
+    }
+    local.count = count;
+    if (out) *out = local;
+    return BLI_OK;
+}
+
+void blocklist_store_invalidate(void) {
+    ensure_lock();
+    lock_take();
+    if (s_up_active) {
+        if (s_lock) xSemaphoreGive(s_lock);
+        return; /* never invalidate underneath an active streamed install */
+    }
+    if (s_part) {
+        unmap_locked();
+        esp_err_t err = esp_partition_erase_range(s_part, 0, FU_SECTOR);
+        esp_task_wdt_reset();
+        if (err == ESP_OK) {
+            /* Header is destroyed: remap fails validation and falls back. */
+            (void)remap_locked();
+        } else {
+            Serial.printf("[blocklist] invalidate header erase failed: %d\n",
+                          (int)err);
+            /* Stay unmapped rather than serve an unverified partition. */
+        }
+    }
+    if (s_lock) xSemaphoreGive(s_lock);
+}
+
+int blocklist_store_hash_installed(char out_sha[65]) {
+    if (!out_sha) return -1;
+    out_sha[0] = '\0';
+    ensure_lock();
+    lock_take();
+    int rc = -1;
+    if (s_mmap_base && s_table && s_count > 0) {
+        uint32_t bytes = BL_HEADER_SIZE + s_count * 8u;
+        au_sha256_ctx ctx;
+        au_sha256_init(&ctx);
+        au_sha256_update(&ctx, s_mmap_base, bytes);
+        uint8_t digest[32];
+        au_sha256_final(&ctx, digest);
+        au_sha256_hex(digest, out_sha);
+        rc = 0;
+    }
+    if (s_lock) xSemaphoreGive(s_lock);
+    return rc;
 }

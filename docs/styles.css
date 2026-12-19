@@ -1259,6 +1259,17 @@ pre code {
   color: var(--dim) !important;
 }
 
+.auto-update-card .stat-cell strong {
+  font-size: 0.84rem;
+}
+
+.auto-update-card .auto-update-hint {
+  margin: 0;
+  font-size: 0.76rem;
+  color: var(--dim);
+  overflow-wrap: anywhere;
+}
+
 /* Console specifics */
 .status-dot {
   width: 9px;

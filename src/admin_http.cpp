@@ -17,10 +17,12 @@
 
 #include "blocklist_lookup.h"
 #include "blocklist_store.h"
+#include "auto_update.h"
 #include "board_config.h"
 #include "dns_server.h"
 #include "flash_upload.h"
 #include "secrets.h"
+#include "update_verify.h"
 #include "upload_token.h"
 #include "wifi_creds.h"
 
@@ -41,7 +43,7 @@ static http_state s_state = HS_IDLE;
 static char s_req[HTTP_REQ_MAX];
 static size_t s_req_len = 0;
 static uint8_t s_rx[FU_STREAM_CHUNK];
-static char s_out[512];
+static char s_out[1024];
 static size_t s_out_len = 0, s_out_off = 0;
 static uint32_t s_start = 0;
 static bool s_auth_ok = false;
@@ -123,19 +125,24 @@ static void reply_str(int code, const char *status, const char *content_type,
 static void build_stats(void) {
   dns_stats st;
   dns_server_stats(&st);
-  char json[400];
+  auto_update_info au;
+  auto_update_get_info(&au);
+  const char *installed = au.installed_sha[0] ? au.installed_sha : "none";
+  char json[768];
   snprintf(
       json, sizeof(json),
       "{\"queries\":%u,\"blocked\":%u,\"forwarded\":%u,\"forwarded_ok\":%u,"
       "\"cached\":%u,\"errors\":%u,\"blocklist\":%u,"
-      "\"heap_free\":%u,\"psram_free\":%u,\"psram_total\":%u,\"uptime_ms\":%u}"
+      "\"heap_free\":%u,\"psram_free\":%u,\"psram_total\":%u,\"uptime_ms\":%u,"
+      "\"last_check_at\":%u,\"last_result\":\"%s\",\"installed_sha\":\"%s\"}"
       "\n",
       (unsigned)st.queries, (unsigned)st.blocked, (unsigned)st.forwarded,
       (unsigned)st.forwarded_ok, (unsigned)st.cached, (unsigned)st.errors,
       (unsigned)blocklist_store_count(), (unsigned)ESP.getFreeHeap(),
       (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM),
       (unsigned)heap_caps_get_total_size(MALLOC_CAP_SPIRAM),
-      (unsigned)millis());
+      (unsigned)millis(), (unsigned)au.last_check_at, au.last_result,
+      installed);
   reply_str(200, "OK", "application/json", json);
 }
 
@@ -327,106 +334,102 @@ static void reply_bad_header(fu_result r) {
   reply_str(400, "Bad Request", "text/plain", msg);
 }
 
-/* Header-first streaming upload. `pre` points at body bytes that arrived in
- * the same TCP read as the HTTP headers (may be empty); they are in s_req and
- * remain valid while this function runs. */
+typedef struct {
+  const uint8_t *pre;
+  size_t pre_len;
+  au_sha256_ctx sha;
+  int last_err;
+} upload_stream_ctx;
+
+static int upload_stream_read(uint8_t *buf, size_t cap, void *vctx) {
+  upload_stream_ctx *c = (upload_stream_ctx *)vctx;
+  if (c->pre_len) {
+    size_t n = (c->pre_len < cap) ? c->pre_len : cap;
+    memcpy(buf, c->pre, n);
+    c->pre += n;
+    c->pre_len -= n;
+    au_sha256_update(&c->sha, buf, n);
+    return (int)n;
+  }
+  int n = upload_recv_wait(s_fd, buf, cap, HTTP_UPLOAD_TIMEOUT_MS);
+  if (n > 0) {
+    au_sha256_update(&c->sha, buf, (size_t)n);
+  } else {
+    c->last_err = n;
+  }
+  return n;
+}
+
+/* Header-first streaming upload via the shared blocklist_install_stream()
+ * (same installer as the M9b HTTPS pull path). `pre` points at body bytes that
+ * arrived in the same TCP read as the HTTP headers (may be empty); they are in
+ * s_req and remain valid while this function runs. */
 static void handle_upload(uint32_t content_len, const uint8_t *pre,
                           size_t pre_len) {
-  uint8_t hdr[FU_HEADER_SIZE];
-  size_t hdr_got = 0;
-  if (pre_len) {
-    size_t take = (pre_len < FU_HEADER_SIZE) ? pre_len : FU_HEADER_SIZE;
-    memcpy(hdr, pre, take);
-    hdr_got = take;
-    pre += take;
-    pre_len -= take;
-  }
+  upload_stream_ctx ctx;
+  memset(&ctx, 0, sizeof(ctx));
+  ctx.pre = pre;
+  ctx.pre_len = pre_len;
+  au_sha256_init(&ctx.sha);
 
-  /* Step 1: read ONLY the first 16 bytes. No flash access before validation. */
-  while (hdr_got < FU_HEADER_SIZE) {
-    int n = upload_recv_wait(s_fd, hdr + hdr_got, FU_HEADER_SIZE - hdr_got,
-                             HTTP_UPLOAD_TIMEOUT_MS);
-    if (n <= 0) {
-      reply_str(400, "Bad Request", "text/plain",
-                n == 0 ? "connection closed before 16-byte header\n"
-                       : "timed out reading 16-byte header\n");
-      return;
-    }
-    hdr_got += (size_t)n;
-  }
-
-  uint32_t body_cap = content_len - FU_HEADER_SIZE;
-  if (pre_len > body_cap)
-    pre_len = body_cap;
-
-  /* Step 2: validate header before any erase. */
-  fu_header fh;
-  fu_result vr = flash_upload_header(hdr, content_len,
-                                     blocklist_store_capacity(), &fh);
-  if (vr != FU_OK) {
-    Serial.printf("[http] /upload header rejected: %d\n", (int)vr);
-    reply_bad_header(vr);
+  blocklist_install_result res;
+  int r = blocklist_install_stream(upload_stream_read, &ctx, content_len, s_rx,
+                                   sizeof(s_rx), &res);
+  if (r == BLI_ERR_HEADER_INVALID) {
+    Serial.printf("[http] /upload header rejected: %d\n", res.header_result);
+    reply_bad_header((fu_result)res.header_result);
     return;
   }
-
-  /* Step 3: mutex + munmap + erase only the needed sectors. */
-  uint32_t erase_bytes = 0;
-  int r = blocklist_store_upload_begin(content_len, fh.count, &erase_bytes);
-  if (r != 0) {
-    Serial.printf("[http] /upload begin failed: %d\n", r);
+  if (r == BLI_ERR_HEADER_EOF) {
+    reply_str(400, "Bad Request", "text/plain",
+              "connection closed before 16-byte header\n");
+    return;
+  }
+  if (r == BLI_ERR_HEADER_TIMEOUT) {
+    reply_str(400, "Bad Request", "text/plain",
+              "timed out reading 16-byte header\n");
+    return;
+  }
+  if (r == BLI_ERR_BEGIN) {
+    Serial.printf("[http] /upload begin failed: %d\n", res.begin_result);
     reply_str(500, "Internal Server Error", "text/plain",
-              r == -3 ? "blocks partition not found\n"
-                      : "could not erase the blocklist partition\n");
+              res.begin_result == -3 ? "blocks partition not found\n"
+                                     : "could not erase the blocklist partition\n");
     return;
   }
-
-  /* Step 4: stream header + pre-read bytes + socket chunks to flash. */
-  uint32_t remaining = content_len;
-  r = blocklist_store_upload_write(hdr, FU_HEADER_SIZE);
-  if (r == 0)
-    remaining -= FU_HEADER_SIZE;
-  if (r == 0 && pre_len > 0) {
-    r = blocklist_store_upload_write(pre, pre_len);
-    if (r == 0)
-      remaining -= (uint32_t)pre_len;
+  if (r == BLI_ERR_READ || r == BLI_ERR_WRITE) {
+    Serial.printf("[http] /upload read/write failed: rc=%d last_err=%d\n", r,
+                  ctx.last_err);
+    reply_str(500, "Internal Server Error", "text/plain",
+              "upload interrupted; partial blocklist invalidated\n");
+    return;
   }
-  while (r == 0 && remaining > 0) {
-    size_t want = (remaining < sizeof(s_rx)) ? (size_t)remaining : sizeof(s_rx);
-    int n = upload_recv_wait(s_fd, s_rx, want, HTTP_UPLOAD_TIMEOUT_MS);
-    if (n <= 0) {
-      Serial.printf("[http] /upload read failed: %d (remaining %u)\n", n,
-                    (unsigned)remaining);
-      r = (n == 0) ? -10 : -11;
-      break;
-    }
-    r = blocklist_store_upload_write(s_rx, (size_t)n);
-    if (r == 0)
-      remaining -= (uint32_t)n;
+  if (r == BLI_ERR_FINISH) {
+    Serial.printf("[http] /upload finish failed: %d\n", res.finish_result);
+    reply_str(500, "Internal Server Error", "text/plain",
+              "flash validation failed; partial blocklist invalidated\n");
+    return;
   }
-  if (r != 0) {
-    blocklist_store_upload_abort();
+  if (r != BLI_OK) {
+    Serial.printf("[http] /upload internal error: %d\n", r);
     reply_str(500, "Internal Server Error", "text/plain",
               "upload interrupted; partial blocklist invalidated\n");
     return;
   }
 
-  /* Step 5: flush tail, re-mmap, assert count, release mutex. */
-  uint32_t domains = 0;
-  r = blocklist_store_upload_finish(&domains);
-  if (r != 0) {
-    Serial.printf("[http] /upload finish failed: %d\n", r);
-    reply_str(500, "Internal Server Error", "text/plain",
-              "flash validation failed; partial blocklist invalidated\n");
-    return;
-  }
-
   char msg[64];
   snprintf(msg, sizeof(msg), "{\"ok\":true,\"domains\":%u}\n",
-           (unsigned)domains);
+           (unsigned)res.count);
   reply_str(200, "OK", "application/json", msg);
   Serial.printf("[http] /upload OK: %u domains (%u B, erased %u B)\n",
-                (unsigned)domains, (unsigned)content_len,
-                (unsigned)erase_bytes);
+                (unsigned)res.count, (unsigned)content_len,
+                (unsigned)res.erase_bytes);
+
+  uint8_t digest[32];
+  au_sha256_final(&ctx.sha, digest);
+  char sha_hex[AU_SHA256_HEX_CAP];
+  au_sha256_hex(digest, sha_hex);
+  auto_update_note_installed_sha(sha_hex);
 }
 
 static void parse_request_line(void) {

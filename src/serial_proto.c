@@ -14,6 +14,11 @@ sp_cmd_id sp_lookup_verb(const char *verb) {
     if (strcmp(verb, "REBOOT") == 0) return SP_CMD_REBOOT;
     if (strcmp(verb, "TOKEN_GET") == 0) return SP_CMD_TOKEN_GET;
     if (strcmp(verb, "TOKEN_SET") == 0) return SP_CMD_TOKEN_SET;
+    if (strcmp(verb, "UPDATE_CHECK") == 0) return SP_CMD_UPDATE_CHECK;
+    if (strcmp(verb, "UPDATE_NOW") == 0) return SP_CMD_UPDATE_NOW;
+    if (strcmp(verb, "LIST_ROLLBACK") == 0) return SP_CMD_LIST_ROLLBACK;
+    if (strcmp(verb, "AUTOUPD_GET") == 0) return SP_CMD_AUTOUPD_GET;
+    if (strcmp(verb, "AUTOUPD_SET") == 0) return SP_CMD_AUTOUPD_SET;
     return SP_CMD_UNKNOWN;
 }
 

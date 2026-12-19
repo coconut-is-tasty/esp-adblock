@@ -12,6 +12,11 @@
  *   REBOOT
  *   TOKEN_GET
  *   TOKEN_SET "<token>"
+ *   UPDATE_CHECK
+ *   UPDATE_NOW
+ *   LIST_ROLLBACK
+ *   AUTOUPD_GET
+ *   AUTOUPD_SET <0|1> <interval_h>
  *
  * Tokens are separated by one or more spaces/tabs. Tokens may be
  * double-quoted, in which case they may contain spaces and the escapes
@@ -43,6 +48,11 @@ typedef enum {
     SP_CMD_REBOOT,
     SP_CMD_TOKEN_GET,
     SP_CMD_TOKEN_SET,
+    SP_CMD_UPDATE_CHECK,
+    SP_CMD_UPDATE_NOW,
+    SP_CMD_LIST_ROLLBACK,
+    SP_CMD_AUTOUPD_GET,
+    SP_CMD_AUTOUPD_SET,
 } sp_cmd_id;
 
 typedef enum {

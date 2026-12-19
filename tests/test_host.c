@@ -11,6 +11,9 @@
 #include "../src/serial_proto.h"
 #include "../src/lru.h"
 #include "../src/board_config.h"
+#include "../src/update_verify.h"
+#include "../src/must_resolve.h"
+#include "../src/auto_update.h"
 
 static int g_fail = 0;
 #define CHECK(cond)                                                            \
@@ -504,6 +507,268 @@ static void test_token_verbs(void) {
   CHECK(strcmp(l.args[0], "tok\"en\\x") == 0);
 }
 
+static void sha_hex_of(const void *data, size_t len, char out[65]) {
+  au_sha256_ctx c;
+  uint8_t digest[32];
+  au_sha256_init(&c);
+  au_sha256_update(&c, data, len);
+  au_sha256_final(&c, digest);
+  au_sha256_hex(digest, out);
+}
+
+static void test_update_verify(void) {
+  char hex[AU_SHA256_HEX_CAP];
+  sha_hex_of("", 0, hex);
+  CHECK(strcmp(hex, "e3b0c44298fc1c149afbf4c8996fb924"
+                   "27ae41e4649b934ca495991b7852b855") == 0);
+  sha_hex_of("abc", 3, hex);
+  CHECK(strcmp(hex, "ba7816bf8f01cfea414140de5dae2223"
+                   "b00361a396177a9cb410ff61f20015ad") == 0);
+  const char *empty_sha = "e3b0c44298fc1c149afbf4c8996fb924"
+                          "27ae41e4649b934ca495991b7852b855";
+  const char *abc_sha = "ba7816bf8f01cfea414140de5dae2223"
+                        "b00361a396177a9cb410ff61f20015ad";
+  const char *abc_upper = "BA7816BF8F01CFEA414140DE5DAE2223"
+                          "B00361A396177A9CB410FF61F20015AD";
+  CHECK(au_sha256_is_hex(empty_sha) == 1);
+  CHECK(au_sha256_is_hex(abc_upper) == 1);
+  CHECK(au_sha256_is_hex("") == 0);
+  CHECK(au_sha256_is_hex(NULL) == 0);
+  char shorthex[64];
+  memcpy(shorthex, abc_sha, 63);
+  shorthex[63] = '\0';
+  CHECK(au_sha256_is_hex(shorthex) == 0);
+  char longhex[66];
+  memcpy(longhex, abc_sha, 64);
+  longhex[64] = '0';
+  longhex[65] = '\0';
+  CHECK(au_sha256_is_hex(longhex) == 0);
+  char badhex[65];
+  memcpy(badhex, abc_sha, 65);
+  badhex[10] = 'g';
+  CHECK(au_sha256_is_hex(badhex) == 0);
+
+  /* Incremental update matches one-shot. */
+  au_sha256_ctx inc;
+  au_sha256_init(&inc);
+  au_sha256_update(&inc, "a", 1);
+  au_sha256_update(&inc, "b", 0);
+  au_sha256_update(&inc, "bc", 2);
+  uint8_t digest[32];
+  au_sha256_final(&inc, digest);
+  char inc_hex[AU_SHA256_HEX_CAP];
+  au_sha256_hex(digest, inc_hex);
+  CHECK(strcmp(inc_hex, abc_sha) == 0);
+
+  CHECK(au_sha256_hex_eq(abc_sha, abc_upper) == 1);
+  CHECK(au_sha256_hex_eq(abc_sha, empty_sha) == 0);
+  CHECK(au_sha256_hex_eq(abc_sha, "xyz") == 0);
+  /* Parse 00..1f round-trip. */
+  char seq[65];
+  for (unsigned i = 0; i < 32; i++) {
+    snprintf(seq + i * 2, 3, "%02x", i);
+  }
+  seq[64] = '\0';
+  uint8_t raw[32];
+  CHECK(au_sha256_parse_hex(seq, raw) == 0);
+  for (unsigned i = 0; i < 32; i++) CHECK(raw[i] == i);
+  CHECK(au_sha256_parse_hex(abc_sha, NULL) == -1);
+  CHECK(au_sha256_parse_hex("abcd", raw) == -1);
+
+  /* Manifest parse: nested sources skipped, top-level fields used. */
+  const char *mj =
+      "{\"tier\":\"standard\",\"count\":2,\"bytes\":32,"
+      "\"sha256\":\"ba7816bf8f01cfea414140de5dae2223"
+      "b00361a396177a9cb410ff61f20015ad\","
+      "\"published_at\":\"2026-12-19T05:33:51Z\","
+      "\"prev_sha256\":\"e3b0c44298fc1c149afbf4c8996fb924"
+      "27ae41e4649b934ca495991b7852b855\","
+      "\"sources\":[{\"name\":\"src\",\"version\":\"v1\","
+      "\"sha256\":\"00000000000000000000000000000000"
+      "00000000000000000000000000000000\",\"contributed\":2,"
+      "\"nested\":{\"a\":[1,2,true,false,null,\"x\\\"y\"]}}],"
+      "\"extra\":12.5e-2}";
+  au_manifest m;
+  CHECK(au_parse_list_manifest(mj, strlen(mj), &m) == 0);
+  CHECK(m.valid == 1);
+  CHECK(strcmp(m.tier, "standard") == 0);
+  CHECK(m.count == 2 && m.bytes == 32);
+  CHECK(strcmp(m.sha256, abc_sha) == 0);
+  CHECK(strcmp(m.published_at, "2026-12-19T05:33:51Z") == 0);
+  CHECK(m.has_prev == 1 && strcmp(m.prev_sha256, empty_sha) == 0);
+
+  /* Optional published_at/prev; bytes must equal 16 + count*8. */
+  const char *mj2 =
+      "{\"tier\":\"standard\",\"count\":1,\"bytes\":24,"
+      "\"sha256\":\"ba7816bf8f01cfea414140de5dae2223"
+      "b00361a396177a9cb410ff61f20015ad\","
+      "\"prev_sha256\":null}";
+  au_manifest m2;
+  CHECK(au_parse_list_manifest(mj2, strlen(mj2), &m2) == 0);
+  CHECK(m2.valid == 1 && m2.has_prev == 0 && m2.prev_sha256[0] == '\0');
+  CHECK(m2.published_at[0] == '\0');
+
+  const char *bad_mj[] = {
+      /* bytes mismatch */
+      "{\"tier\":\"standard\",\"count\":1,\"bytes\":25,"
+      "\"sha256\":\"ba7816bf8f01cfea414140de5dae2223"
+      "b00361a396177a9cb410ff61f20015ad\"}",
+      /* missing sha */
+      "{\"tier\":\"standard\",\"count\":1,\"bytes\":24}",
+      /* short/bad sha */
+      "{\"tier\":\"standard\",\"count\":1,\"bytes\":24,"
+      "\"sha256\":\"abcd\"}",
+      /* zero count */
+      "{\"tier\":\"standard\",\"count\":0,\"bytes\":16,"
+      "\"sha256\":\"ba7816bf8f01cfea414140de5dae2223"
+      "b00361a396177a9cb410ff61f20015ad\"}",
+      /* bad prev hex */
+      "{\"tier\":\"standard\",\"count\":1,\"bytes\":24,"
+      "\"sha256\":\"ba7816bf8f01cfea414140de5dae2223"
+      "b00361a396177a9cb410ff61f20015ad\",\"prev_sha256\":\"nope\"}",
+      /* trailing garbage */
+      "{\"tier\":\"standard\",\"count\":1,\"bytes\":24,"
+      "\"sha256\":\"ba7816bf8f01cfea414140de5dae2223"
+      "b00361a396177a9cb410ff61f20015ad\"} x",
+      /* unicode escape in unknown field rejected */
+      "{\"tier\":\"standard\",\"count\":1,\"bytes\":24,"
+      "\"sha256\":\"ba7816bf8f01cfea414140de5dae2223"
+      "b00361a396177a9cb410ff61f20015ad\",\"note\":\"\\u0041\"}",
+      /* broken JSON */
+      "{not json",
+      "",
+  };
+  for (size_t i = 0; i < sizeof(bad_mj) / sizeof(bad_mj[0]); i++) {
+    au_manifest bad;
+    CHECK(au_parse_list_manifest(bad_mj[i], strlen(bad_mj[i]), &bad) == -1);
+    CHECK(bad.valid == 0);
+  }
+  au_manifest tmp;
+  CHECK(au_parse_list_manifest(NULL, 0, &tmp) == -1);
+  CHECK(au_parse_list_manifest(mj, strlen(mj), NULL) == -1);
+
+  /* Decision: compare manifest SHA-256 with installed_sha. */
+  CHECK(au_decide_update(&m, NULL) == AU_DECISION_INSTALL);
+  CHECK(au_decide_update(&m, "") == AU_DECISION_INSTALL);
+  CHECK(au_decide_update(&m, abc_sha) == AU_DECISION_UP_TO_DATE);
+  CHECK(au_decide_update(&m, abc_upper) == AU_DECISION_UP_TO_DATE);
+  CHECK(au_decide_update(&m, empty_sha) == AU_DECISION_INSTALL);
+  au_manifest invalid;
+  memset(&invalid, 0, sizeof(invalid));
+  CHECK(au_decide_update(&invalid, abc_sha) == AU_DECISION_BAD_MANIFEST);
+  CHECK(au_decide_update(NULL, abc_sha) == AU_DECISION_BAD_MANIFEST);
+
+  /* Artifact verification: size + SHA mismatch behavior. */
+  CHECK(au_verify_artifact(32, abc_sha, 32, abc_sha) == AU_VERIFY_OK);
+  CHECK(au_verify_artifact(32, abc_sha, 32, abc_upper) == AU_VERIFY_OK);
+  CHECK(au_verify_artifact(32, abc_sha, 31, abc_sha) == AU_VERIFY_SIZE);
+  CHECK(au_verify_artifact(32, abc_sha, 32, empty_sha) == AU_VERIFY_SHA);
+  CHECK(au_verify_artifact(32, abc_sha, 31, empty_sha) == AU_VERIFY_SIZE);
+  /* expected_bytes=0 -> size unknown (prev artifact), SHA still checked. */
+  CHECK(au_verify_artifact(0, empty_sha, 123, empty_sha) == AU_VERIFY_OK);
+  CHECK(au_verify_artifact(0, empty_sha, 123, abc_sha) == AU_VERIFY_SHA);
+  CHECK(au_verify_artifact(32, "bad", 32, abc_sha) == AU_VERIFY_BAD_ARG);
+  CHECK(au_verify_artifact(32, abc_sha, 32, NULL) == AU_VERIFY_BAD_ARG);
+
+  /* Rollback selection: none / available / already on prev / bogus prev. */
+  char target[AU_SHA256_HEX_CAP];
+  strcpy(target, "unchanged");
+  CHECK(au_rollback_select(&invalid, abc_sha, target) == AU_ROLLBACK_NONE);
+  CHECK(target[0] == '\0');
+  CHECK(au_rollback_select(NULL, abc_sha, target) == AU_ROLLBACK_NONE);
+  m2.has_prev = 0;
+  CHECK(au_rollback_select(&m2, abc_sha, target) == AU_ROLLBACK_NONE);
+  strcpy(m2.prev_sha256, abc_sha);
+  m2.has_prev = 1;
+  CHECK(au_rollback_select(&m2, empty_sha, target) == AU_ROLLBACK_NONE);
+  strcpy(target, "unchanged");
+  CHECK(au_rollback_select(&m, abc_sha, target) == AU_ROLLBACK_AVAILABLE);
+  CHECK(strcmp(target, empty_sha) == 0);
+  strcpy(target, "unchanged");
+  CHECK(au_rollback_select(&m, abc_upper, target) == AU_ROLLBACK_AVAILABLE);
+  CHECK(strcmp(target, empty_sha) == 0);
+  CHECK(au_rollback_select(&m, empty_sha, target) == AU_ROLLBACK_ALREADY);
+  char empty_upper[65];
+  for (size_t i = 0; i < 64; i++) {
+    char c = empty_sha[i];
+    empty_upper[i] = (c >= 'a' && c <= 'f') ? (char)(c - 'a' + 'A') : c;
+  }
+  empty_upper[64] = '\0';
+  CHECK(au_rollback_select(&m, empty_upper, target) ==
+        AU_ROLLBACK_ALREADY);
+  CHECK(au_rollback_select(&m, NULL, target) == AU_ROLLBACK_AVAILABLE);
+  CHECK(au_rollback_select(&m, "", target) == AU_ROLLBACK_AVAILABLE);
+}
+
+static int selftest_no_hit(const char *name, void *ctx) {
+  (void)name;
+  int *calls = (int *)ctx;
+  (*calls)++;
+  return 0;
+}
+
+static int selftest_hit_second(const char *name, void *ctx) {
+  int *calls = (int *)ctx;
+  (*calls)++;
+  return strcmp(name, "b.example") == 0 ? 1 : 0;
+}
+
+static void test_update_selftest(void) {
+  const char *names[] = {"a.example", "b.example", "c.example"};
+  int calls = 0;
+  size_t hit = 99;
+  CHECK(au_self_test(names, 3, selftest_no_hit, &calls, &hit) == 0);
+  CHECK(calls == 3 && hit == 0);
+  calls = 0;
+  hit = 99;
+  CHECK(au_self_test(names, 3, selftest_hit_second, &calls, &hit) == 1);
+  CHECK(calls == 2 && hit == 1);
+  calls = 0;
+  hit = 99;
+  CHECK(au_self_test(names, 1, selftest_hit_second, &calls, &hit) == 0);
+  CHECK(calls == 1 && hit == 0);
+  CHECK(au_self_test(names, 0, selftest_no_hit, NULL, NULL) == 0);
+  CHECK(au_self_test(NULL, 0, selftest_no_hit, NULL, NULL) == -1);
+  CHECK(au_self_test(names, 3, NULL, NULL, NULL) == -1);
+  /* NULL entry is rejected. */
+  const char *broken[] = {"a.example", NULL};
+  CHECK(au_self_test(broken, 2, selftest_no_hit, &calls, NULL) == -1);
+
+  /* Embedded must-resolve table: sorted, deduplicated, contains anchors. */
+  CHECK(must_resolve_count >= 20);
+  int found_accounts = 0, found_apple = 0;
+  for (size_t i = 0; i < must_resolve_count; i++) {
+    CHECK(must_resolve_domains[i] != NULL);
+    CHECK(strchr(must_resolve_domains[i], '.') != NULL);
+    if (i > 0)
+      CHECK(strcmp(must_resolve_domains[i - 1], must_resolve_domains[i]) < 0);
+    if (strcmp(must_resolve_domains[i], "accounts.google.com") == 0)
+      found_accounts = 1;
+    if (strcmp(must_resolve_domains[i], "apple.com") == 0) found_apple = 1;
+  }
+  CHECK(found_accounts == 1 && found_apple == 1);
+  CHECK(AU_INTERVAL_DEFAULT_H == 168u);
+  CHECK(AU_MIN_FREE_HEAP_BYTES == 61440u);
+}
+
+static void test_update_verbs(void) {
+  sp_line l;
+  CHECK(proto_parse("UPDATE_CHECK", 12, &l) == SP_OK);
+  CHECK(l.id == SP_CMD_UPDATE_CHECK && l.argc == 0);
+  CHECK(proto_parse("UPDATE_NOW", 10, &l) == SP_OK);
+  CHECK(l.id == SP_CMD_UPDATE_NOW && l.argc == 0);
+  CHECK(proto_parse("LIST_ROLLBACK", 13, &l) == SP_OK);
+  CHECK(l.id == SP_CMD_LIST_ROLLBACK && l.argc == 0);
+  CHECK(proto_parse("AUTOUPD_GET", 11, &l) == SP_OK);
+  CHECK(l.id == SP_CMD_AUTOUPD_GET && l.argc == 0);
+  CHECK(proto_parse("AUTOUPD_SET 0 168", 18, &l) == SP_OK);
+  CHECK(l.id == SP_CMD_AUTOUPD_SET && l.argc == 2);
+  CHECK(strcmp(l.args[0], "0") == 0 && strcmp(l.args[1], "168") == 0);
+  CHECK(proto_parse("AUTOUPD_SET 1 8760", 19, &l) == SP_OK);
+  CHECK(l.id == SP_CMD_AUTOUPD_SET && l.argc == 2);
+  CHECK(strcmp(l.args[0], "1") == 0 && strcmp(l.args[1], "8760") == 0);
+}
+
 static void test_lru(void) {
   lru_entry e[4];
   memset(e, 0, sizeof(e));
@@ -591,6 +856,12 @@ int main(void) {
   test_canary_exclude();
   printf("== test_token_verbs ==\n");
   test_token_verbs();
+  printf("== test_update_verify ==\n");
+  test_update_verify();
+  printf("== test_update_selftest ==\n");
+  test_update_selftest();
+  printf("== test_update_verbs ==\n");
+  test_update_verbs();
   printf("== test_lru ==\n");
   test_lru();
   printf("== test_board_config ==\n");

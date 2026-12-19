@@ -943,12 +943,29 @@
   const stHeap = $("#stHeap");
   const stUptime = $("#stUptime");
 
+  /* Auto-update card (M9b) */
+  const auInstalledCount = $("#auInstalledCount");
+  const auInstalledSha = $("#auInstalledSha");
+  const auAvailableCount = $("#auAvailableCount");
+  const auAvailableSha = $("#auAvailableSha");
+  const auLastCheck = $("#auLastCheck");
+  const auLastResult = $("#auLastResult");
+  const auManifestMeta = $("#auManifestMeta");
+  const auCfgNote = $("#auCfgNote");
+  const auHint = $("#auHint");
+  const auCheckBtn = $("#auCheckBtn");
+  const auUpdateBtn = $("#auUpdateBtn");
+  const auRollbackBtn = $("#auRollbackBtn");
+
   if (!hasSerial) {
     if (flashBtn) flashBtn.disabled = true;
     if (connectBtn) connectBtn.disabled = true;
     if (tokenGet) tokenGet.disabled = true;
     if (tokenReveal) tokenReveal.disabled = true;
     if (tokenSave) tokenSave.disabled = true;
+    if (auCheckBtn) auCheckBtn.disabled = true;
+    if (auUpdateBtn) auUpdateBtn.disabled = true;
+    if (auRollbackBtn) auRollbackBtn.disabled = true;
     if (noSerialFallback) noSerialFallback.hidden = false;
   }
 
@@ -1123,6 +1140,11 @@
   let portOpen = false;
   let currentPortLabel = "115200 baud";
   const pendingQueue = [];
+  const AU_MANIFEST_URL = "firmware/lists/standard/list-manifest.json";
+  const AU_BUSY_TIMEOUT_MS = 180000;
+  let auBusy = false;
+  let auBusyTimer = 0;
+  let auConfig = null;
 
   function setConnState(state, portText) {
     if (connDot) {
@@ -1142,6 +1164,7 @@
     }
     if (connectBtn) connectBtn.disabled = !hasSerial || portOpen;
     if (disconnectBtn) disconnectBtn.disabled = !portOpen;
+    syncAutoUpdateButtons();
   }
 
   function escapeQuoted(v) {
@@ -1172,15 +1195,216 @@
     return m + "m " + s + "s";
   }
 
+  function shortSha(sha) {
+    const s = String(sha || "").trim();
+    if (!s || s === "none") return "—";
+    return s.length > 12 ? s.slice(0, 12) + "…" : s;
+  }
+
+  function formatCount(v) {
+    if (v === undefined || v === null || v === "") return null;
+    const n = Number(v);
+    if (!Number.isFinite(n)) return null;
+    return n.toLocaleString("en-US");
+  }
+
+  function formatIsoUtc(iso) {
+    if (!iso) return "";
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return String(iso);
+    return d.toISOString().slice(0, 16).replace("T", " ") + " UTC";
+  }
+
+  function applyShaCell(el, sha) {
+    if (!el || sha === undefined || sha === null) return;
+    const s = String(sha).trim();
+    if (!s || s === "none") {
+      el.textContent = "none";
+      el.title = "No verified installed image (embedded fallback)";
+      return;
+    }
+    el.textContent = shortSha(s);
+    el.title = s;
+  }
+
+  function applyLastCheck(v) {
+    if (!auLastCheck) return;
+    const n = Number(v);
+    if (!Number.isFinite(n) || n <= 0) {
+      auLastCheck.textContent = "never";
+      auLastCheck.removeAttribute("title");
+      return;
+    }
+    auLastCheck.textContent = new Date(n * 1000).toLocaleString();
+    try {
+      auLastCheck.title = new Date(n * 1000).toISOString();
+    } catch (_) {}
+  }
+
+  function syncAutoUpdateButtons() {
+    const connected = Boolean(hasSerial && serialPort && serialWriter);
+    const blocked = !connected || auBusy;
+    if (auCheckBtn) auCheckBtn.disabled = blocked;
+    if (auUpdateBtn) auUpdateBtn.disabled = blocked;
+    if (auRollbackBtn) auRollbackBtn.disabled = blocked;
+    if (!auHint) return;
+    if (!hasSerial) {
+      auHint.textContent = "Web Serial is unavailable in this browser — published manifest info still loads; run update commands from a serial terminal (see docs/SERIAL_PROTOCOL.md).";
+    } else if (!connected) {
+      auHint.textContent = "Connect the USB serial console in §05 to run Check now, Update now, or Rollback against this board.";
+    } else if (auBusy) {
+      auHint.textContent = "Update task running — waiting for EVENT update_result (DNS answers pause ~10–30 s during flash swaps)…";
+    } else {
+      auHint.textContent = "Connected — commands run asynchronously; watch the §05 console for [autoupd] logs and EVENT update_result.";
+    }
+  }
+
+  function applyAutoupdPayload(payload) {
+    const kv = parseKvPairs(payload);
+    if (kv.enabled !== undefined) {
+      auConfig = {
+        enabled: kv.enabled === "1",
+        intervalH: Number(kv.interval_h) || 0
+      };
+    }
+    if (kv.busy !== undefined) auBusy = kv.busy === "1";
+    if (auCfgNote && auConfig) {
+      auCfgNote.textContent = auConfig.enabled
+        ? "Scheduled checks: enabled every " + auConfig.intervalH + " h (first check ~30 s after boot)."
+        : "Scheduled checks: disabled; manual Check / Update / Rollback still work.";
+    }
+    syncAutoUpdateButtons();
+  }
+
+  function updateResultMessage(result) {
+    switch (result) {
+      case "updated": return { msg: "Blocklist updated", kind: "ok" };
+      case "available": return { msg: "Blocklist update available", kind: "ok" };
+      case "up_to_date": return { msg: "Blocklist is up to date", kind: "ok" };
+      case "rolled_back": return { msg: "Update failed self-test or SHA — rolled back to previous list", kind: "warn" };
+      case "rollback_ok": return { msg: "Rolled back to previous list", kind: "ok" };
+      case "already_prev": return { msg: "Board is already on the previous list", kind: "ok" };
+      case "verify_failed": return { msg: "Update failed SHA verification", kind: "err" };
+      case "selftest_failed": return { msg: "Update failed must-resolve self-test", kind: "err" };
+      case "download_failed": return { msg: "Blocklist download failed", kind: "err" };
+      case "check_failed": return { msg: "Update check failed", kind: "err" };
+      case "bad_manifest": return { msg: "Manifest invalid or wrong tier", kind: "err" };
+      case "heap_low": return { msg: "Free heap below 60 KB — update aborted", kind: "err" };
+      case "no_wifi": return { msg: "Board is not connected to Wi-Fi", kind: "err" };
+      case "rollback_failed": return { msg: "Update failed and rollback failed — check console log", kind: "err" };
+      default: return { msg: "Update result: " + (result || "unknown"), kind: "warn" };
+    }
+  }
+
+  function clearAutoUpdateBusy() {
+    auBusy = false;
+    if (auBusyTimer) {
+      window.clearTimeout(auBusyTimer);
+      auBusyTimer = 0;
+    }
+    syncAutoUpdateButtons();
+  }
+
+  function markAutoUpdateBusy() {
+    auBusy = true;
+    if (auBusyTimer) window.clearTimeout(auBusyTimer);
+    auBusyTimer = window.setTimeout(() => {
+      auBusyTimer = 0;
+      if (!auBusy) return;
+      auBusy = false;
+      syncAutoUpdateButtons();
+      showToast("Still waiting for update_result — check the §05 console log", "warn", 4200);
+    }, AU_BUSY_TIMEOUT_MS);
+    syncAutoUpdateButtons();
+  }
+
+  function applyUpdateResultEvent(kv) {
+    const result = kv.result || "";
+    if (kv.installed_sha !== undefined) applyShaCell(auInstalledSha, kv.installed_sha);
+    if (kv.last_check_at !== undefined) applyLastCheck(kv.last_check_at);
+    if (result && auLastResult) auLastResult.textContent = result;
+    clearAutoUpdateBusy();
+    const info = updateResultMessage(result);
+    showToast(info.msg, info.kind, info.kind === "ok" ? 3200 : 4600);
+    if (serialPort && serialWriter) {
+      sendSerialCmd("STATS", { silent: true }).catch(() => {});
+    }
+  }
+
+  function sendUpdateVerb(verb) {
+    if (!hasSerial || !serialPort || !serialWriter) {
+      showToast("Connect the USB serial console in §05 first", "warn");
+      return;
+    }
+    if (auBusy) {
+      showToast("An update operation is already running", "warn");
+      return;
+    }
+    markAutoUpdateBusy();
+    sendSerialCmd(verb).then(() => {}).catch(() => {
+      clearAutoUpdateBusy();
+    });
+  }
+
+  async function loadAvailableManifest() {
+    try {
+      const res = await fetch(AU_MANIFEST_URL, { cache: "no-store" });
+      if (!res.ok) throw new Error("HTTP " + res.status);
+      const man = await res.json();
+      const count = formatCount(man && man.count);
+      const bytes = formatCount(man && man.bytes);
+      const sha = (man && typeof man.sha256 === "string") ? man.sha256.trim() : "";
+      const shaOk = /^[0-9a-fA-F]{64}$/.test(sha);
+      if (count === null || !shaOk) throw new Error("invalid manifest");
+      if (auAvailableCount) {
+        auAvailableCount.textContent = count;
+        auAvailableCount.title = bytes ? bytes + " bytes" : "";
+      }
+      if (auAvailableSha) {
+        auAvailableSha.textContent = shortSha(sha);
+        auAvailableSha.title = sha;
+      }
+      if (auManifestMeta) {
+        const parts = [];
+        const when = formatIsoUtc(man.published_at);
+        if (when) parts.push("Published " + when);
+        if (bytes) parts.push(bytes + " B");
+        if (man.tier) parts.push("tier " + man.tier);
+        auManifestMeta.textContent = parts.length
+          ? parts.join(" · ")
+          : "Published manifest loaded";
+      }
+    } catch (_) {
+      if (auAvailableCount) {
+        auAvailableCount.textContent = "—";
+        auAvailableCount.removeAttribute("title");
+      }
+      if (auAvailableSha) {
+        auAvailableSha.textContent = "—";
+        auAvailableSha.removeAttribute("title");
+      }
+      if (auManifestMeta) {
+        auManifestMeta.textContent = "Published manifest unavailable here — it is published by the monthly refresh workflow.";
+      }
+    }
+  }
+
   function applyStatsPayload(payload) {
     const kv = parseKvPairs(payload);
     if (kv.queries !== undefined && stQueries) stQueries.textContent = kv.queries;
     if (kv.blocked !== undefined && stBlocked) stBlocked.textContent = kv.blocked;
     if (kv.forwarded !== undefined && stForwarded) stForwarded.textContent = kv.forwarded;
     if (kv.cached !== undefined && stCached) stCached.textContent = kv.cached;
-    if (kv.blocklist !== undefined && stBlocklist) stBlocklist.textContent = kv.blocklist;
+    if (kv.blocklist !== undefined) {
+      if (stBlocklist) stBlocklist.textContent = kv.blocklist;
+      const c = formatCount(kv.blocklist);
+      if (c !== null && auInstalledCount) auInstalledCount.textContent = c;
+    }
     if (kv.heap_free !== undefined && stHeap) stHeap.textContent = kv.heap_free + " B";
     if (kv.uptime_ms !== undefined && stUptime) stUptime.textContent = formatUptime(kv.uptime_ms);
+    if (kv.installed_sha !== undefined) applyShaCell(auInstalledSha, kv.installed_sha);
+    if (kv.last_check_at !== undefined) applyLastCheck(kv.last_check_at);
+    if (kv.last_result !== undefined && auLastResult) auLastResult.textContent = kv.last_result;
   }
 
   function applyWifiPayload(payload) {
@@ -1274,7 +1498,9 @@
       const errBody = line.slice(4);
       const entry = pendingQueue.shift();
       appendLog(consoleLog, line, "log-err");
-      showToast("Serial error: " + errBody, "err", 4000);
+      if (!entry || !entry.silent) {
+        showToast("Serial error: " + errBody, "err", 4000);
+      }
       if (entry) entry.reject(new Error(errBody));
       return;
     }
@@ -1292,6 +1518,9 @@
         showToast("Soft-AP provisioning started (esp-adblock-setup)", "warn", 3600);
       } else if (body.includes("prov_done")) {
         showToast("Provisioning saved", "ok", 2800);
+      }
+      if (body.startsWith("update_result") || kv.result !== undefined) {
+        applyUpdateResultEvent(kv);
       }
       return;
     }
@@ -1323,6 +1552,7 @@
     sendSerialCmd("STATS", { silent: true }).catch(() => {});
     sendSerialCmd("WIFI_GET", { silent: true }).catch(() => {});
     sendSerialCmd("TOKEN_GET", { silent: true }).catch(() => {});
+    sendSerialCmd("AUTOUPD_GET", { silent: true }).then(applyAutoupdPayload).catch(() => {});
   }
 
   async function fireProbe(sid) {
@@ -1401,7 +1631,13 @@
     serialPort = null;
     rxBuffer = "";
     portOpen = false;
+    if (auBusyTimer) {
+      window.clearTimeout(auBusyTimer);
+      auBusyTimer = 0;
+    }
+    auBusy = false;
     setConnBoard("");
+    syncAutoUpdateButtons();
   }
 
   async function disconnectConsole() {
@@ -1754,4 +1990,25 @@
       sendSerialCmd(cmd).catch(() => {});
     });
   }
+
+  /* Auto-update card bindings (M9b) */
+  if (auCheckBtn) {
+    auCheckBtn.addEventListener("click", () => {
+      sendUpdateVerb("UPDATE_CHECK");
+    });
+  }
+  if (auUpdateBtn) {
+    auUpdateBtn.addEventListener("click", () => {
+      if (!window.confirm("Download and install the latest standard blocklist now? DNS answers pause ~10–30 s while flash swaps; failures roll back automatically.")) return;
+      sendUpdateVerb("UPDATE_NOW");
+    });
+  }
+  if (auRollbackBtn) {
+    auRollbackBtn.addEventListener("click", () => {
+      if (!window.confirm("Restore the published previous blocklist (blocklist.prev.bin) on the board?")) return;
+      sendUpdateVerb("LIST_ROLLBACK");
+    });
+  }
+  syncAutoUpdateButtons();
+  loadAvailableManifest();
 })();

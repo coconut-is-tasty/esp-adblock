@@ -40,6 +40,13 @@ blocklist (≈778k domains), and a TTL-aware LRU cache in PSRAM (or SRAM LRU fal
   (`TC=1`) responses still work.
 - **LAN upload API** — swap the blocklist over plain HTTP (`X-Blocklist-Token`),
   written to flash under a lookup mutex (`munmap → erase → write → re-mmap`).
+- **HTTPS blocklist auto-update (M9b)** — the board fetches the published `standard`
+  `list-manifest.json` + `blocklist.bin` over strict HTTPS (ESP CA bundle, full
+  certificate validation, no insecure mode), compares SHA-256 with NVS
+  `installed_sha`, installs through the same streaming flash path as `/upload`,
+  runs an embedded must-resolve self-test, and rolls back to `blocklist.prev.bin`
+  on failure. Weekly by default on PSRAM boards (off on no-PSRAM), with manual
+  `UPDATE_CHECK` / `UPDATE_NOW` / `LIST_ROLLBACK` serial verbs and a site card.
 - **Hardened** — task watchdog, Wi-Fi-loss reconnect + restart, daily reboot.
 - **Firefox DoH killer** — `use-application-dns.net → NXDOMAIN` automatically.
 - **Suffix matching** — blocking `doubleclick.net` also blocks
@@ -270,13 +277,22 @@ curl http://<ip>:8080/reset-wifi      # clear Wi-Fi creds + reboot to setup AP
 ```
 
 `GET /stats` returns JSON: `queries, blocked, forwarded, forwarded_ok, cached,
-errors, blocklist, heap_free, psram_free, psram_total, uptime_ms`.
+errors, blocklist, heap_free, psram_free, psram_total, uptime_ms, last_check_at,
+last_result, installed_sha`.
 `POST /upload` validates the 16-byte ESPH header (magic, version, count/length,
 capacity against this board's `blocks` region) **before** erasing flash, then streams
 the body in 4 KB chunks through a flat few-KB buffer while holding the lookup mutex
-(DNS answers pause roughly 10–30 s during a swap). Standard fits all six boards; max
+(DNS answers pause roughly 10–30 s during a swap). On success it records the image
+SHA-256 as `installed_sha` for the auto-updater. Standard fits all six boards; max
 (2.83 MB) fits 8 MB boards only and is rejected with HTTP `413` naming the limit on
 4 MB boards.
+
+The USB-serial line protocol ([docs/SERIAL_PROTOCOL.md](docs/SERIAL_PROTOCOL.md))
+exposes `STATS` with the same fields plus `UPDATE_CHECK`, `UPDATE_NOW`,
+`LIST_ROLLBACK`, `AUTOUPD_GET`, and `AUTOUPD_SET <0|1> <interval_h>` (1–8760 h).
+Auto-update is enabled by default on PSRAM boards (weekly, first check ~30 s after
+boot) and disabled by default on no-PSRAM boards; manual update commands still run
+when the scheduled task is disabled.
 
 ### Load / soak test (stdlib only)
 
@@ -296,7 +312,11 @@ make test        # system clang; pure-C modules only, no Arduino headers
 
 Covers FNV anchor + host/device parity, normalization, parser rejection (opcode,
 QDCOUNT, compression pointer), reply forging (A/AAAA/HTTPS/NODATA/NXDOMAIN),
-suffix walk (bare-TLD safety), header validation, TTL scan, and upload validation.
+suffix walk (bare-TLD safety), header validation, TTL scan, upload validation,
+M9b SHA-256 vectors, manifest parsing/compare, artifact size/SHA mismatch,
+must-resolve self-test pass/fail, rollback selection, and the new serial verbs;
+Python pipeline tests cover tier builds, publish gates/rotation, and generated
+embedded/must-resolve tables.
 
 ---
 
@@ -400,7 +420,12 @@ esp-adblock/
     blocklist_lookup.[ch] pure C17 header validate + binary search + suffix walk
     flash_upload.[ch]     pure C17 upload validation + erase plan
     embedded_list.[ch]    generated M1 seed hashes
-    blocklist_store.[ch]/.cpp  device glue (mmap + mutex + safe upload swap)
+    blocklist_store.[ch]/.cpp  device glue (mmap + mutex + safe streaming install)
+    update_verify.[ch]    pure C17 SHA-256, manifest parse, update decision, self-test, rollback select
+    must_resolve.[ch]     generated embedded must-resolve self-test names (lists/must_resolve.txt)
+    auto_update.[ch]/.cpp device glue: strict HTTPS manifest/artifact fetch, task, self-test rollback
+    serial_proto.[ch]     pure C17 serial line parser (v1 + M9b update verbs)
+    serial_cmd.[ch]/.cpp  device glue: USB-serial command dispatch + EVENT lines
     dns_server.[ch]/.cpp       device glue (lwIP select loop, pending table, PSRAM LRU)
     tcp_relay.[ch]/.cpp   device glue: TCP:53 relay (bounded, non-blocking)
     admin_http.[ch]/.cpp  device glue: :8080 /stats + /upload + /reset-wifi
@@ -409,7 +434,7 @@ esp-adblock/
     provision.[ch]/.cpp   device glue: soft-AP + :80 setup page
   tools/
     build_matrix.py       six-board build → bins + per-board manifests (stdlib)
-    gen_embedded.py       seed → embedded_list.c        (stdlib)
+    gen_embedded.py       seed + must-resolve → embedded_list.c / must_resolve.c (stdlib)
     make_blocklist.py     hosts → blocklist.bin (ESPH)  (stdlib)
     load_test.py          concurrency / ID-crossing     (stdlib)
     seed_domains.txt
@@ -420,6 +445,34 @@ esp-adblock/
 ---
 
 ## 📝 Release Notes
+
+### M9b (board auto-update)
+- **Shared streaming installer** — `/upload` now runs through
+  `blocklist_install_stream()`, preserving header-first validation, needed-only
+  erase, abort invalidation, and the 4 KB staging buffer; the HTTPS pull path uses
+  the same installer and records `installed_sha` in NVS after success.
+- **Strict HTTPS auto-update** — `src/auto_update.cpp` fetches the published
+  `standard/list-manifest.json` and `blocklist.bin` via `NetworkClientSecure` +
+  the built-in ESP CA bundle with full certificate validation (no redirects, no
+  `setInsecure`), compares SHA-256 with `installed_sha`, aborts downloads below
+  60 KB free heap, and installs only when the manifest differs. Defaults: enabled
+  weekly (168 h, first check ~30 s after boot) on PSRAM boards, disabled on
+  no-PSRAM boards; `cfg/autoupd_url` defaults to
+  `https://coconut-is-tasty.github.io/esp-adblock/firmware/lists`.
+- **Must-resolve self-test + rollback** — after install, the embedded 33-name list
+  (`lists/must_resolve.txt` → `src/must_resolve.c`) is looked up; any hit
+  invalidates the candidate and restores the published `blocklist.prev.bin`
+  (`rolled_back`). A SHA mismatch is invalidated and rolled back the same way
+  (`verify_failed` if no prev is restorable). Manual `LIST_ROLLBACK` restores prev.
+- **Serial + site** — `STATS` adds `last_check_at`, `last_result`, `installed_sha`;
+  new verbs `UPDATE_CHECK`, `UPDATE_NOW`, `LIST_ROLLBACK`, `AUTOUPD_GET`,
+  `AUTOUPD_SET <0|1> <interval_h>` in `docs/SERIAL_PROTOCOL.md`. Site section 07
+  adds an auto-update card showing installed/available count + short SHA, last
+  check/result, and Check / Update now / Rollback buttons (graceful without
+  `navigator.serial`).
+- **Tests** — host tests cover SHA-256 vectors, manifest parsing/compare, size/SHA
+  mismatch, self-test pass/fail callbacks, rollback selection, and new serial
+  verbs; Python tests verify generated embedded/must-resolve tables.
 
 ### M9a (automation)
 - **Scheduled blocklist refresh** — `.github/workflows/refresh-blocklists.yml`:

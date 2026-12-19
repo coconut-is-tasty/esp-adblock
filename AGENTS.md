@@ -34,7 +34,14 @@ contributions; success rotates blocklist.bin -> blocklist.prev.bin, writes list-
 updates lists/manifest.json, commits/pushes main with contents:write triggering Pages; GITHUB_TOKEN
 needs repo Actions Read+write, optional BLOCKLIST_PUBLISH_TOKEN PAT secret if main protected;
 make_blocklist.py adds --publish-dir + --prev-count hooks; tests for gate + rotation; README/AGENTS
-release cadence + ~9.2 MB/publish repo-growth + future Pages-from-Actions note).
+release cadence + ~9.2 MB/publish repo-growth + future Pages-from-Actions note). M9b board HTTPS
+auto-update: shared blocklist_install_stream() for /upload + pull, src/auto_update.[ch]/.cpp + pure-C
+src/update_verify.[ch] + generated src/must_resolve.[ch]; NVS cfg/autoupd_enabled (default 1 PSRAM /
+0 no-PSRAM), au_interval_h (168), autoupd_url, installed_sha, last_check_at, last_result; strict
+HTTPS CA-bundle manifest+artifact fetch (no redirects/insecure), 60 KB heap guard, SHA-256 compare,
+post-install must-resolve self-test + prev rollback; STATS adds last_check_at/last_result/installed_sha;
+serial UPDATE_CHECK/UPDATE_NOW/LIST_ROLLBACK/AUTOUPD_GET/AUTOUPD_SET; docs/SERIAL_PROTOCOL.md; site
+section 07 auto-update card (graceful without navigator.serial); host/pipeline tests.
 BLOCKLIST: standard 222,415 domains = 1,779,336 B (16-byte header + 222,415 x 8); max 354,360 =
 2,834,896 B (8 MB boards only; 4 MB boards reject it). Manifest records distribution_license=GPL-3.0
 and corresponding_source per tier. Shared bins: docs/firmware/lists/{standard,max}/blocklist.bin.
@@ -158,9 +165,60 @@ below). Other boards not yet owned.
 - Repo growth: ~9.2 MB per publish including rotated prev copies (standard 1.78 MB x2 + max
   2.83 MB x2); future option is Pages-from-Actions artifact deployment instead of committing
   every monthly binary.
-- Phase 2/M9b has NOT started yet (pause between phases); lead commit:
-  `M9a: scheduled blocklist refresh CI (validate weekly, publish monthly) with anomaly gate +
-  prev rotation + list manifests`.
+- Lead commit: `M9a: scheduled blocklist refresh CI (validate weekly, publish monthly) with
+  anomaly gate + prev rotation + list manifests`.
+
+## M9b board auto-update (2026-12-19)
+
+- Pure-C `src/update_verify.[ch]`: SHA-256 + hex helpers, top-level manifest parser (requires
+  tier/count/bytes/sha256, `bytes == 16 + count*8`, 64-hex SHA, skips nested `sources`, rejects
+  `\uXXXX`), update decision (`INSTALL`/`UP_TO_DATE`/`BAD_MANIFEST` by comparing manifest SHA to
+  `installed_sha`), artifact size/SHA verify, must-resolve callback self-test, rollback selection
+  (`NONE`/`AVAILABLE`/`ALREADY`, rejects prev == manifest SHA).
+- `src/must_resolve.[ch]` generated from `lists/must_resolve.txt` (33 sorted names) via
+  `tools/gen_embedded.py`; the generator also produces `src/embedded_list.c` as before.
+- Shared `blocklist_install_stream(read_cb, total)` in `src/blocklist_store.cpp` used by both
+  `/upload` and the pull path: header-first 16-byte validation before any erase, needed-only erase
+  (`ceil(len/4096)*4096` in 64 KB WDT-safe chunks), 4 KB staging stream, abort invalidates the
+  partial table, post-write count check. `/upload` status messages/401/411/413/400 preserved.
+- NVS namespace `cfg` keys (<=15 chars): `autoupd_enabled` (default 1 when PSRAM present else 0),
+  `au_interval_h` (default 168, range 1..8760), `autoupd_url` (must be `https://`; default
+  `https://coconut-is-tasty.github.io/esp-adblock/firmware/lists`), `installed_sha`,
+  `last_check_at`, `last_result`.
+- `src/auto_update.cpp`: low-priority task with boot delay 30 s, hourly retry on failure, interval
+  scheduling via uint64 `esp_timer_get_time()`, SNTP time validity check; strict HTTPS fetch via
+  `NetworkClientSecure` + `HTTPClient` with `useBuiltinCACertBundle()`, redirects disabled, never
+  `setInsecure()`; manifest tier `standard`; abort download when free heap < 60 KB; install
+  candidate; on SHA mismatch invalidate; after install run embedded must-resolve lookups, any hit
+  invalidates + logs `self-test failed`, then downloads manifest `prev_sha256` `blocklist.prev.bin`
+  and installs it (`rolled_back`) or stays invalidated (`selftest_failed`/`rollback_failed`).
+  Result tokens: `up_to_date`, `available`, `updated`, `rolled_back`, `rollback_ok`,
+  `already_prev`, `check_failed`, `bad_manifest`, `download_failed`, `verify_failed`,
+  `selftest_failed`, `rollback_failed`, `heap_low`, `no_wifi`. Emits
+  `EVENT update_result result=<token> installed_sha=<64hex|none> last_check_at=<epoch>`.
+- `/stats` JSON and serial `STATS` add `last_check_at`, `last_result`, `installed_sha`
+  (`none` if unset); `/upload` updates `installed_sha` after successful install; boot syncs
+  `installed_sha` from the mapped ESPH partition.
+- Serial verbs: `UPDATE_CHECK`, `UPDATE_NOW`, `LIST_ROLLBACK` (async `OK started` or `ERR busy`,
+  result via `EVENT update_result`), `AUTOUPD_GET` (`OK enabled=<0|1> interval_h=<n> busy=<0|1>`),
+  `AUTOUPD_SET <enabled> <interval_h>` (`OK saved`; errors `bad_enabled`, `bad_interval`,
+  `interval_range`, `nvs_write`). `autoupd_enabled` gates only the periodic task; manual verbs
+  still run when 0. Documented in `docs/SERIAL_PROTOCOL.md`.
+- Site section 07 auto-update card: installed/available count + short SHA, last check/result,
+  Check now / Update now / Rollback buttons over serial; fetches
+  `firmware/lists/standard/list-manifest.json` for available info; static default-on/off +
+  DNS-pause/rollback notes; graceful when `navigator.serial` is absent (buttons disabled, hint
+  shown). `EVENT update_result` updates the card + toast and refreshes `STATS`.
+- Host tests added (SHA-256 vectors, manifest parse/compare incl. nested sources/`\u` rejection,
+  bytes/SHA mismatch, self-test pass/hit callback, rollback selection, serial verbs, embedded
+  must-resolve table); Python tests cover `gen_embedded` output parity.
+- `make test` passes. `node --check docs/app.js` + paste-safety gates pass; headless site check
+  (live manifest fixture + mocked Web Serial) shows zero console errors and correct
+  Check/Update/Rollback/event states.
+- Pending desk-C5 hardware bench (see below / next prompt checklist); never commit/print the
+  board's NVS token.
+- Lead commit: `M9b: board auto-update over HTTPS with post-install must-resolve self-test and
+  prev-artifact rollback; serial verbs + site card`.
 
 ## Verified baseline (Step 0, 2026-12-18)
 

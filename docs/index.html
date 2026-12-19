@@ -541,7 +541,7 @@
         <section class="sec reveal" id="console" style="--acc:var(--g)">
           <p class="eyebrow mono">// 05 · SERIAL CONSOLE</p>
           <h2>Talk to the board over native USB</h2>
-          <p class="lead">The line protocol (v1, extended in M6 with per-device <code>TOKEN_GET</code> / <code>TOKEN_SET</code>) runs at <code>115200</code> baud over the board's serial port (native USB or UART bridge) for live counters, provisioning, upload-token management, and diagnostics.</p>
+          <p class="lead">The line protocol (v1, extended with per-device <code>TOKEN_GET</code> / <code>TOKEN_SET</code> and M9b update verbs) runs at <code>115200</code> baud over the board's serial port (native USB or UART bridge) for live counters, provisioning, upload-token management, auto-update control, and diagnostics.</p>
 
           <div class="card toolcard" id="consoleCard">
             <div class="console-head">
@@ -639,7 +639,7 @@
 
             <form class="raw-cmd" id="rawCmdForm">
               <span class="raw-prefix mono" aria-hidden="true">›</span>
-              <input id="rawCmdInput" class="mono" type="text" placeholder="PING, STATS, WIFI_GET, WIFI_CLEAR, REBOOT" aria-label="Raw serial command">
+              <input id="rawCmdInput" class="mono" type="text" placeholder="PING, STATS, UPDATE_CHECK, AUTOUPD_GET, REBOOT" aria-label="Raw serial command">
               <button class="btn btn-secondary btn-xs" type="submit">Send</button>
             </form>
 
@@ -647,15 +647,20 @@
               <summary class="mono">PROTOCOL REFERENCE</summary>
               <div class="proto-body mono">
                 <div><code>PING</code> → <code>OK pong</code></div>
-                <div><code>STATS</code> → <code>OK queries=N blocked=N forwarded=N cached=N blocklist=N heap_free=N uptime_ms=N</code></div>
+                <div><code>STATS</code> → <code>OK queries=N blocked=N forwarded=N cached=N blocklist=N heap_free=N uptime_ms=N last_check_at=N last_result=up_to_date installed_sha=&lt;64hex|none&gt;</code></div>
                 <div><code>WIFI_GET</code> → <code>OK ssid="..." mode=dhcp|static ip=A.B.C.D</code></div>
                 <div><code>WIFI_SET "ssid" "pass"</code> → saves DHCP credentials to NVS and connects</div>
                 <div><code>WIFI_SET_STATIC "ssid" "pass" ip gw mask</code> → saves static IPv4 config and connects</div>
                 <div><code>WIFI_CLEAR</code> → wipes stored Wi-Fi settings and opens setup soft-AP</div>
                 <div><code>TOKEN_GET</code> → <code>OK token="..."</code></div>
                 <div><code>TOKEN_SET "&lt;token&gt;"</code> → <code>OK saved</code> (8–64 chars)</div>
+                <div><code>UPDATE_CHECK</code> → <code>OK started</code>, async <code>EVENT update_result result=available|up_to_date ...</code></div>
+                <div><code>UPDATE_NOW</code> → <code>OK started</code>, HTTPS install + must-resolve self-test + rollback (<code>updated|rolled_back|...</code>)</div>
+                <div><code>LIST_ROLLBACK</code> → <code>OK started</code>, restores published <code>blocklist.prev.bin</code> (<code>rollback_ok|already_prev</code>)</div>
+                <div><code>AUTOUPD_GET</code> → <code>OK enabled=1 interval_h=168 busy=0</code></div>
+                <div><code>AUTOUPD_SET 1 168</code> → <code>OK saved</code> (enabled 0|1, interval 1–8760 h)</div>
                 <div><code>REBOOT</code> → restarts the board cleanly</div>
-                <div><code>EVENT ...</code> → async lines (<code>wifi_connected</code>, <code>wifi_failed</code>, <code>prov_started</code>, <code>prov_done</code>)</div>
+                <div><code>EVENT ...</code> → async lines (<code>wifi_connected</code>, <code>wifi_failed</code>, <code>prov_started</code>, <code>prov_done</code>, <code>update_result</code>)</div>
               </div>
             </details>
           </div>
@@ -771,7 +776,10 @@
   "cached": 1872,
   "blocklist": 222415,
   "heap_free": 182440,
-  "uptime_ms": 8641200
+  "uptime_ms": 8641200,
+  "last_check_at": 1790000000,
+  "last_result": "up_to_date",
+  "installed_sha": "52655f74d54157197111d304dc832b0b197e245981043fbf3f6fbf630bb845e9"
 }</code></pre>
           </div>
 
@@ -805,6 +813,34 @@ curl -X POST --data-binary @data/blocklist-standard.bin \
             </a>
           </div>
           <p class="footnote">blocklist data: GPL-3.0 (upstream Hagezi / OISD) · <a href="firmware/lists/NOTICE.md">NOTICE.md</a> · <a href="firmware/lists/LICENSE-GPL-3.0.txt">GPL-3.0 license text</a></p>
+
+          <h3 id="auto-update">Board auto-update over HTTPS</h3>
+          <div class="card toolcard auto-update-card" id="autoUpdateCard">
+            <div class="toolcard-head">
+              <span class="tool-title">
+                <svg class="ico acc-ico" aria-hidden="true"><use href="#i-download"/></svg>
+                <span class="mono">HTTPS BLOCKLIST AUTO-UPDATE · STANDARD TIER</span>
+              </span>
+              <span class="mono subtle-text">strict TLS · ESP CA bundle · no insecure mode</span>
+            </div>
+            <div class="stat-grid mono">
+              <div class="stat-cell"><span>Installed</span><strong id="auInstalledCount">—</strong></div>
+              <div class="stat-cell"><span>Installed SHA</span><strong id="auInstalledSha">—</strong></div>
+              <div class="stat-cell"><span>Available</span><strong id="auAvailableCount">—</strong></div>
+              <div class="stat-cell"><span>Available SHA</span><strong id="auAvailableSha">—</strong></div>
+              <div class="stat-cell"><span>Last check</span><strong id="auLastCheck">—</strong></div>
+              <div class="stat-cell"><span>Last result</span><strong id="auLastResult">—</strong></div>
+            </div>
+            <p class="auto-update-hint mono" id="auManifestMeta">Loading published manifest…</p>
+            <div class="toolbar">
+              <button class="btn btn-secondary btn-xs" id="auCheckBtn" type="button" disabled>Check now</button>
+              <button class="btn btn-primary btn-xs" id="auUpdateBtn" type="button" disabled>Update now</button>
+              <button class="btn btn-ghost btn-xs" id="auRollbackBtn" type="button" disabled>Rollback to prev</button>
+            </div>
+            <p class="auto-update-hint mono" id="auCfgNote">Scheduled checks: on by default on PSRAM boards (weekly), off by default on no-PSRAM boards.</p>
+            <p class="auto-update-hint mono" id="auHint">Connect the USB serial console in §05 to run Check now, Update now, or Rollback against this board.</p>
+            <p class="footnote">The board fetches <code>firmware/lists/standard/list-manifest.json</code> and <code>blocklist.bin</code> over HTTPS with full certificate validation, compares SHA-256 to <code>installed_sha</code>, and installs through the same streaming flash path as <code>/upload</code>. After install it checks the embedded must-resolve list; any hit rolls back to the published <code>blocklist.prev.bin</code> (and a SHA mismatch invalidates the candidate). <strong>Installing pauses DNS answers roughly 10–30 s</strong> while only the needed flash sectors are erased and rewritten. Defaults: <strong>scheduled auto-update on for PSRAM boards</strong> (weekly, first check ~30 s after boot) and <strong>off for no-PSRAM boards</strong>; manual commands still run when scheduled updates are off. Tune with <code>AUTOUPD_SET &lt;0|1&gt; &lt;hours&gt;</code>.</p>
+          </div>
 
           <div class="callout callout-amber">
             <svg class="ico" aria-hidden="true"><use href="#i-alert"/></svg>

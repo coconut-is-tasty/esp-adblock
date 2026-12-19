@@ -51,14 +51,47 @@ beginning with `OK `, `ERR `, or `EVENT `.
 | Command | Response | Notes |
 |---|---|---|
 | `PING` | `OK pong` | Liveness check. |
-| `STATS` | `OK queries=<n> blocked=<n> forwarded=<n> forwarded_ok=<n> cached=<n> errors=<n> tcp=<n> blocklist=<n> heap_free=<n> psram_free=<n> uptime_ms=<n>` | Keys match the `/stats` JSON **exactly**. |
-| `WIFI_GET` | `OK ssid="<ssid>" mode=static|dhcp ip=<ip> gw=<gw> mask=<mask>` | Or `OK none` if no credentials are stored. For DHCP, `ip/gw/mask` are `0.0.0.0`. |
+| `STATS` | `OK queries=<n> blocked=<n> forwarded=<n> forwarded_ok=<n> cached=<n> errors=<n> tcp=<n> blocklist=<n> heap_free=<n> psram_free=<n> uptime_ms=<n> last_check_at=<n> last_result=<token> installed_sha=<64hex|none>` | Keys match the `/stats` JSON **exactly**. |
+| `WIFI_GET` | `OK ssid="<ssid>" mode=static\|dhcp ip=<ip> gw=<gw> mask=<mask>` | Or `OK none` if no credentials are stored. For DHCP, `ip/gw/mask` are `0.0.0.0`. |
 | `WIFI_SET "<ssid>" "<pass>"` | `OK saved` | DHCP mode. Reconnects **asynchronously** (no blocking). |
 | `WIFI_SET_STATIC "<ssid>" "<pass>" <ip> <gw> <mask>` | `OK saved` | Static mode. All three must be valid dotted-quads. |
 | `WIFI_CLEAR` | `OK cleared` | Erases NVS creds. **Does not reboot**, so you can immediately send a new `WIFI_SET`. |
 | `REBOOT` | `OK rebooting` | Replies, then `esp_restart()`. |
 | `TOKEN_GET` | `OK token="<t>"` | Returns the per-device upload token (NVS `cfg/token`). |
 | `TOKEN_SET "<t>"` | `OK saved` | Sets a new upload token; validated 8–64 chars, quoted/escaped like `WIFI_SET`. |
+| `UPDATE_CHECK` | `OK started` | Async. Fetches `<base>/standard/list-manifest.json` over HTTPS and compares its SHA-256 with `installed_sha`; result via `EVENT update_result` (`available` / `up_to_date`). |
+| `UPDATE_NOW` | `OK started` | Async. Like `UPDATE_CHECK`, then installs the manifest artifact if newer, runs the embedded must-resolve self-test, and rolls back to `blocklist.prev.bin` on failure. |
+| `LIST_ROLLBACK` | `OK started` | Async. Restores the published `blocklist.prev.bin` named by the manifest (`rollback_ok`, or `already_prev`). |
+| `AUTOUPD_GET` | `OK enabled=<0\|1> interval_h=<n> busy=<0\|1>` | Current auto-update config and whether an async task is running. |
+| `AUTOUPD_SET <enabled> <interval_h>` | `OK saved` | Sets `cfg/autoupd_enabled` (0/1) and `cfg/au_interval_h` (1–8760 hours). Does not interrupt an in-flight update. |
+
+`UPDATE_CHECK`, `UPDATE_NOW`, and `LIST_ROLLBACK` are **asynchronous**: the
+`OK started` line only acknowledges queueing. Wait for the matching
+`EVENT update_result` line (and then poll `STATS` if needed). Only one
+auto-update operation may be queued or running; another request gets
+`ERR busy`. `autoupd_enabled` gates only the periodic scheduled task (default
+on when PSRAM is present, off on no-PSRAM boards; default interval 168 h, first
+check ~30 s after boot); the manual commands above still run when it is 0.
+
+### Auto-update behavior
+
+- All manifest/artifact URLs are strict `https://` under
+  `cfg/autoupd_url` (default
+  `https://coconut-is-tasty.github.io/esp-adblock/firmware/lists`); the board
+  validates certificates against the built-in ESP CA bundle, never uses an
+  insecure mode, and does not follow redirects. SNTP time must be valid before
+  a fetch.
+- Auto-update tracks the **standard** tier. `installed_sha` is the SHA-256 of
+  the active ESPH image (16-byte header + `count * 8`), persisted in NVS and
+  resynced from flash at boot and after `/upload`.
+- Downloads require at least **60 KB** free heap before and during transfer;
+  otherwise they abort with `heap_low`/`download_failed`.
+- After installing a candidate, every name in the embedded must-resolve list
+  is looked up (including parent-suffix blocks). Any hit invalidates the
+  candidate immediately and restores the manifest's `prev_sha256` artifact
+  (`rolled_back`) or leaves the invalidated table on the embedded fallback
+  (`selftest_failed`/`rollback_failed`). A SHA-256 mismatch is handled the same
+  way (`verify_failed` if no prev can be restored).
 
 ### Errors
 
@@ -67,6 +100,10 @@ beginning with `OK `, `ERR `, or `EVENT `.
 | `ERR unknown_cmd <name>` | First token isn't a known verb. |
 | `ERR bad_args <detail>` | Wrong arg count/format, bad IPv4, bad quoting, or `line_too_long`. |
 | `ERR nvs_write` | Saving/clearing NVS failed. |
+| `ERR busy` | An auto-update async operation is already queued or running. |
+| `ERR bad_enabled` | `AUTOUPD_SET` first arg must be `0` or `1`. |
+| `ERR bad_interval` | `AUTOUPD_SET` second arg must be unsigned decimal digits. |
+| `ERR interval_range` | Interval must be 1–8760 hours. |
 
 IPv4 fields are validated as strict dotted-quads (`a.b.c.d`, each `0–255`,
 ≤3 digits, no leading sign). `256.1.1.1`, `1.2.3`, `1.2.3.4.5` are rejected.
@@ -84,6 +121,16 @@ regex the human logs:
 | `EVENT wifi_failed` | A connection attempt failed. |
 | `EVENT prov_started` | Entered soft-AP provisioning mode. |
 | `EVENT prov_done ip=<x>` | Provisioning finished; rebooting to STA. |
+| `EVENT update_result result=<token> installed_sha=<64hex\|none> last_check_at=<epoch>` | An async `UPDATE_CHECK` / `UPDATE_NOW` / `LIST_ROLLBACK` or scheduled auto-update finished. |
+
+`result` tokens (stored in NVS `cfg/last_result` and printed by `STATS`):
+`up_to_date`, `available`, `updated`, `rolled_back`, `rollback_ok`,
+`already_prev`, `check_failed`, `bad_manifest`, `download_failed`,
+`verify_failed`, `selftest_failed`, `rollback_failed`, `heap_low`, `no_wifi`.
+Before the first operation `last_result=never`. `last_check_at` is epoch
+seconds of the last successful manifest fetch (`0` before the first check).
+Human `[autoupd]` log lines (including `self-test failed` and `rolled back`)
+are informational and may interleave with the `EVENT` line.
 
 ---
 
@@ -114,7 +161,7 @@ EVENT wifi_connected ip=192.168.1.53 rssi=-60
 
 ```
 STATS
-→ OK queries=1284 blocked=712 forwarded=540 forwarded_ok=531 cached=193 errors=3 tcp=0 blocklist=222415 heap_free=148512 psram_free=7961504 uptime_ms=930011
+→ OK queries=1284 blocked=712 forwarded=540 forwarded_ok=531 cached=193 errors=3 tcp=0 blocklist=222415 heap_free=148512 psram_free=7961504 uptime_ms=930011 last_check_at=1790000000 last_result=up_to_date installed_sha=<64-hex>
 ```
 
 ### 4) Read current config, then clear + reboot (re-provision)
@@ -152,6 +199,49 @@ TOKEN_SET "my-new-token-1234"
 ```
 The token is generated on first boot (16 hex chars) and printed once in the boot
 log; `POST /upload` must send it as `X-Blocklist-Token: <t>`.
+
+### 7) Auto-update check, update, rollback
+
+```
+AUTOUPD_GET
+→ OK enabled=1 interval_h=168 busy=0
+
+UPDATE_CHECK
+→ OK started
+...
+EVENT update_result result=available installed_sha=<64-hex> last_check_at=1790000123
+
+UPDATE_NOW
+→ OK started
+... (DNS answers pause while flash swaps)
+EVENT update_result result=updated installed_sha=<new-64-hex> last_check_at=1790000123
+
+UPDATE_NOW
+→ OK started
+...
+EVENT update_result result=up_to_date installed_sha=<new-64-hex> last_check_at=1790000450
+
+LIST_ROLLBACK
+→ OK started
+...
+EVENT update_result result=rollback_ok installed_sha=<prev-64-hex> last_check_at=1790000450
+```
+
+### 8) Configure automatic updates
+
+```
+AUTOUPD_SET 1 24
+→ OK saved
+
+AUTOUPD_SET 0 168
+→ OK saved
+
+AUTOUPD_SET 2 24
+→ ERR bad_enabled
+
+AUTOUPD_SET 1 0
+→ ERR interval_range
+```
 
 ---
 

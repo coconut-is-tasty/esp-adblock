@@ -21,6 +21,7 @@
 #include "secrets.h"
 
 #include "src/admin_http.h"
+#include "src/auto_update.h"
 #include "src/blocklist_lookup.h"
 #include "src/blocklist_store.h"
 #include "src/dns_server.h"
@@ -279,6 +280,9 @@ void setup() {
     }
   }
 #endif
+  /* M9b: HTTPS blocklist auto-update task (delayed boot + interval checks;
+   * manual UPDATE_CHECK/UPDATE_NOW/LIST_ROLLBACK requests arrive over serial). */
+  auto_update_init();
   Serial.printf("[ready] esp-adblock serving UDP:53 + TCP:53, admin :8080 (board=%s)\n",
                 board_selected_id());
 }

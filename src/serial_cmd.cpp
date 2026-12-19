@@ -4,6 +4,7 @@
 #include <Arduino.h>
 #include <esp_heap_caps.h>
 
+#include "auto_update.h"
 #include "blocklist_store.h"
 #include "dns_server.h"
 #include "serial_proto.h"
@@ -65,12 +66,27 @@ static bool parse_ip(const char *s, uint8_t out[4]) {
     return true;
 }
 
+/* Strict unsigned decimal (digits only, no sign/space, 32-bit range). */
+static bool parse_u32_strict(const char *s, uint32_t *out) {
+    if (!s || *s < '0' || *s > '9') return false;
+    uint64_t v = 0;
+    for (const char *p = s; *p; p++) {
+        if (*p < '0' || *p > '9') return false;
+        v = v * 10u + (uint64_t)(*p - '0');
+        if (v > 0xFFFFFFFFull) return false;
+    }
+    *out = (uint32_t)v;
+    return true;
+}
+
 /* ---- command handlers ---- */
 static void cmd_ping(void) { resp_ok("pong"); }
 
 static void cmd_stats(void) {
     dns_stats s;
     dns_server_stats(&s);
+    auto_update_info au;
+    auto_update_get_info(&au);
     char bl[16], heap[16], ps[16], up[16], tcp[8];
     snprintf(bl, sizeof(bl), "%u", (unsigned)blocklist_store_count());
     snprintf(heap, sizeof(heap), "%u", (unsigned)ESP.getFreeHeap());
@@ -84,14 +100,20 @@ static void cmd_stats(void) {
     snprintf(fo, sizeof(fo), "%u", (unsigned)s.forwarded_ok);
     snprintf(c, sizeof(c), "%u", (unsigned)s.cached);
     snprintf(e, sizeof(e), "%u", (unsigned)s.errors);
+    char lc[16];
+    snprintf(lc, sizeof(lc), "%u", (unsigned)au.last_check_at);
+    const char *installed = au.installed_sha[0] ? au.installed_sha : "none";
+    const char *last_result = au.last_result[0] ? au.last_result : "never";
 
     const char *kv[][2] = {
         {"queries", q}, {"blocked", b}, {"forwarded", f},
         {"forwarded_ok", fo}, {"cached", c}, {"errors", e},
         {"tcp", tcp}, {"blocklist", bl}, {"heap_free", heap},
         {"psram_free", ps}, {"uptime_ms", up},
+        {"last_check_at", lc}, {"last_result", last_result},
+        {"installed_sha", installed},
     };
-    char out[256];
+    char out[512];
     if (proto_format_resp(out, sizeof(out), "OK", kv, sizeof(kv) / sizeof(kv[0])))
         Serial.println(out);
     else
@@ -207,6 +229,57 @@ static void cmd_token_set(const sp_line *l) {
     resp_ok("saved");
 }
 
+static void cmd_update_check(void) {
+    if (auto_update_request_check()) resp_ok("started");
+    else resp_err("busy");
+}
+
+static void cmd_update_now(void) {
+    if (auto_update_request_update()) resp_ok("started");
+    else resp_err("busy");
+}
+
+static void cmd_list_rollback(void) {
+    if (auto_update_request_rollback()) resp_ok("started");
+    else resp_err("busy");
+}
+
+static void cmd_autoupd_get(void) {
+    auto_update_info au;
+    auto_update_get_info(&au);
+    char en[4], iv[16], busy[4];
+    snprintf(en, sizeof(en), "%u", (unsigned)(au.enabled ? 1 : 0));
+    snprintf(iv, sizeof(iv), "%u", (unsigned)au.interval_h);
+    snprintf(busy, sizeof(busy), "%u", (unsigned)(au.busy ? 1 : 0));
+    const char *kv[][2] = {
+        {"enabled", en}, {"interval_h", iv}, {"busy", busy},
+    };
+    char out[128];
+    if (proto_format_resp(out, sizeof(out), "OK", kv, sizeof(kv) / sizeof(kv[0])))
+        Serial.println(out);
+    else
+        resp_err("autoupd_format");
+}
+
+static void cmd_autoupd_set(const sp_line *l) {
+    if (l->argc != 2) { resp_err("need 2 args: enabled interval_h"); return; }
+    if (strcmp(l->args[0], "0") != 0 && strcmp(l->args[0], "1") != 0) {
+        resp_err("bad_enabled");
+        return;
+    }
+    uint32_t iv = 0;
+    if (!parse_u32_strict(l->args[1], &iv)) { resp_err("bad_interval"); return; }
+    if (iv < AU_INTERVAL_MIN_H || iv > AU_INTERVAL_MAX_H) {
+        resp_err("interval_range");
+        return;
+    }
+    if (!auto_update_set(l->args[0][0] == '1', iv)) {
+        resp_err("nvs_write");
+        return;
+    }
+    resp_ok("saved");
+}
+
 /* Dispatch a fully parsed line. */
 static void dispatch(const sp_line *l) {
     switch (l->id) {
@@ -219,6 +292,11 @@ static void dispatch(const sp_line *l) {
     case SP_CMD_REBOOT: cmd_reboot(); break;
     case SP_CMD_TOKEN_GET: cmd_token_get(); break;
     case SP_CMD_TOKEN_SET: cmd_token_set(l); break;
+    case SP_CMD_UPDATE_CHECK: cmd_update_check(); break;
+    case SP_CMD_UPDATE_NOW: cmd_update_now(); break;
+    case SP_CMD_LIST_ROLLBACK: cmd_list_rollback(); break;
+    case SP_CMD_AUTOUPD_GET: cmd_autoupd_get(); break;
+    case SP_CMD_AUTOUPD_SET: cmd_autoupd_set(l); break;
     default:
         Serial.printf("ERR unknown_cmd %s\n", l->verb[0] ? l->verb : "?");
         break;
