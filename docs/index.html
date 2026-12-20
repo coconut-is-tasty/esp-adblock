@@ -253,6 +253,11 @@
                 <strong class="spec-v">Native USB or UART</strong>
                 <span class="spec-d">Native USB needs no driver; classic ESP32 uses CP210x / CH340 bridge</span>
               </div>
+              <div class="card spec-item">
+                <span class="mono spec-k">Upstream</span>
+                <strong class="spec-v">DoH on 8 MB boards</strong>
+                <span class="spec-d">Persistent strict-TLS pool (4 connections) with automatic plain fallback; 4 MB boards use plain DNS only</span>
+              </div>
             </div>
           </div>
 
@@ -638,10 +643,11 @@
             </form>
 
             <div class="log-view mono" id="consoleLog" role="log" aria-live="polite" aria-label="Serial console output"></div>
+            <div class="auto-update-hint mono" id="dohConsoleLine">DoH: — · 8 MB boards only (4 persistent TLS connections, automatic plain fallback)</div>
 
             <form class="raw-cmd" id="rawCmdForm">
               <span class="raw-prefix mono" aria-hidden="true">›</span>
-              <input id="rawCmdInput" class="mono" type="text" placeholder="PING, STATS, UPDATE_CHECK, AUTOUPD_GET, REBOOT" aria-label="Raw serial command">
+              <input id="rawCmdInput" class="mono" type="text" placeholder="PING, STATS, DOH_GET, UPDATE_CHECK, AUTOUPD_GET, REBOOT" aria-label="Raw serial command">
               <button class="btn btn-secondary btn-xs" type="submit">Send</button>
             </form>
 
@@ -649,7 +655,7 @@
               <summary class="mono">PROTOCOL REFERENCE</summary>
               <div class="proto-body mono">
                 <div><code>PING</code> → <code>OK pong</code></div>
-                <div><code>STATS</code> → <code>OK queries=N blocked=N forwarded=N cached=N blocklist=N heap_free=N uptime_ms=N last_check_at=N last_result=up_to_date installed_sha=&lt;64hex|none&gt;</code></div>
+                <div><code>STATS</code> → <code>OK queries=N blocked=N forwarded=N cached=N blocklist=N heap_free=N uptime_ms=N last_check_at=N last_result=up_to_date installed_sha=&lt;64hex|none&gt; doh_ok=N doh_err=N doh_fallback=N doh_conns=N</code></div>
                 <div><code>WIFI_GET</code> → <code>OK ssid="..." mode=dhcp|static ip=A.B.C.D</code></div>
                 <div><code>WIFI_SET "ssid" "pass"</code> → saves DHCP credentials to NVS and connects</div>
                 <div><code>WIFI_SET_STATIC "ssid" "pass" ip gw mask</code> → saves static IPv4 config and connects</div>
@@ -661,6 +667,8 @@
                 <div><code>LIST_ROLLBACK</code> → <code>OK started</code>, restores published <code>blocklist.prev.bin</code> (<code>rollback_ok|already_prev</code>)</div>
                 <div><code>AUTOUPD_GET</code> → <code>OK enabled=1 interval_h=168 busy=0</code></div>
                 <div><code>AUTOUPD_SET 1 168</code> → <code>OK saved</code> (enabled 0|1, interval 1–8760 h)</div>
+                <div><code>DOH_GET</code> → <code>OK enabled=1 url=https://cloudflare-dns.com/dns-query state=healthy conns=4 ok=N err=N fallback=N</code></div>
+                <div><code>DOH_SET 1 [url]</code> → <code>OK saved</code> (8 MB boards; 4 MB boards return <code>ERR psram_required</code>)</div>
                 <div><code>REBOOT</code> → restarts the board cleanly</div>
                 <div><code>EVENT ...</code> → async lines (<code>wifi_connected</code>, <code>wifi_failed</code>, <code>prov_started</code>, <code>prov_done</code>, <code>update_result</code>)</div>
               </div>
@@ -789,7 +797,11 @@
   "uptime_ms": 8641200,
   "last_check_at": 1790000000,
   "last_result": "up_to_date",
-  "installed_sha": "52655f74d54157197111d304dc832b0b197e245981043fbf3f6fbf630bb845e9"
+  "installed_sha": "52655f74d54157197111d304dc832b0b197e245981043fbf3f6fbf630bb845e9",
+  "doh_ok": 2980,
+  "doh_err": 2,
+  "doh_fallback": 44,
+  "doh_conns": 4
 }</code></pre>
           </div>
 
@@ -824,6 +836,41 @@ curl -X POST --data-binary @data/blocklist-standard.bin \
           </div>
           <p class="footnote">blocklist data: GPL-3.0 (upstream Hagezi / OISD) · <a href="firmware/lists/NOTICE.md">NOTICE.md</a> · <a href="firmware/lists/LICENSE-GPL-3.0.txt">GPL-3.0 license text</a></p>
 
+          <h3 id="feature-tiers">Feature tiers by board</h3>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Capability</th>
+                  <th>4 MB boards (no PSRAM)</th>
+                  <th>8 MB boards (PSRAM)</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>DNS cache</td>
+                  <td>96-entry internal-SRAM LRU</td>
+                  <td>512-entry PSRAM ring</td>
+                </tr>
+                <tr>
+                  <td>Blocklist upload limit</td>
+                  <td><code>2,424,832 B</code> (2.31 MiB)</td>
+                  <td><code>6,225,920 B</code> (5.94 MiB)</td>
+                </tr>
+                <tr>
+                  <td>Scheduled auto-update</td>
+                  <td>Off by default; manual verbs still work</td>
+                  <td>On by default (weekly)</td>
+                </tr>
+                <tr>
+                  <td><strong>DoH upstream</strong></td>
+                  <td><strong>Plain DNS only</strong> — DoH is compiled but default-off; <code>DOH_SET 1</code> returns <code>ERR psram_required</code></td>
+                  <td><strong>Default on</strong> — 4 persistent strict-TLS connections with automatic plain fallback</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
           <h3 id="auto-update">Board auto-update over HTTPS</h3>
           <div class="card toolcard auto-update-card" id="autoUpdateCard">
             <div class="toolcard-head">
@@ -850,6 +897,24 @@ curl -X POST --data-binary @data/blocklist-standard.bin \
             <p class="auto-update-hint mono" id="auCfgNote">Scheduled checks: on by default on PSRAM boards (weekly), off by default on no-PSRAM boards.</p>
             <p class="auto-update-hint mono" id="auHint">Connect the USB serial console in §05 to run Check now, Update now, or Rollback against this board.</p>
             <p class="footnote">The board fetches <code>firmware/lists/standard/list-manifest.json</code> and <code>blocklist.bin</code> over HTTPS with full certificate validation, compares SHA-256 to <code>installed_sha</code>, and installs through the same streaming flash path as <code>/upload</code>. After install it checks the embedded must-resolve list; any hit rolls back to the published <code>blocklist.prev.bin</code> (and a SHA mismatch invalidates the candidate). <strong>Installing pauses DNS answers roughly 10–30 s</strong> while only the needed flash sectors are erased and rewritten. Defaults: <strong>scheduled auto-update on for PSRAM boards</strong> (weekly, first check ~30 s after boot) and <strong>off for no-PSRAM boards</strong>; manual commands still run when scheduled updates are off. Tune with <code>AUTOUPD_SET &lt;0|1&gt; &lt;hours&gt;</code>.</p>
+          </div>
+
+          <h3 id="doh-upstream">DNS-over-HTTPS upstream</h3>
+          <div class="card toolcard">
+            <div class="toolcard-head">
+              <span class="tool-title">
+                <svg class="ico acc-ico" aria-hidden="true"><use href="#i-lock"/></svg>
+                <span class="mono">DOH UPSTREAM · 8 MB PSRAM BOARDS</span>
+              </span>
+              <span class="mono subtle-text">strict TLS · ESP CA bundle · plain fallback</span>
+            </div>
+            <div class="stat-grid mono">
+              <div class="stat-cell"><span>DoH ok</span><strong id="dohOk">—</strong></div>
+              <div class="stat-cell"><span>DoH errors</span><strong id="dohErr">—</strong></div>
+              <div class="stat-cell"><span>Plain fallback</span><strong id="dohFallback">—</strong></div>
+              <div class="stat-cell"><span>TLS conns</span><strong id="dohConns">—</strong></div>
+            </div>
+            <p class="footnote">Clean queries are POSTed verbatim (<code>application/dns-message</code>, client DNS ID untouched) over four persistent HTTPS connections with one query in flight per connection, certificate + hostname verification against the ESP CA bundle, SNI, and TLS session resumption. If a connection is busy the query queues for at most <strong>250 ms</strong>; TLS/timeout/HTTP failures or pool saturation fall back automatically to plain <code>1.1.1.1:53</code>, then the pool retries with exponential backoff from <strong>30 s up to 15 min</strong> and recovers on the first successful probe. Inspect or change it with <code>DOH_GET</code> / <code>DOH_SET &lt;0|1&gt; [url]</code>; the default endpoint is <code>https://cloudflare-dns.com/dns-query</code> (NVS <code>cfg/doh_url</code>). <strong>4 MB no-PSRAM boards keep plain DNS only</strong> (DoH compiled, default-off, enabling rejected with <code>ERR psram_required</code>).</p>
           </div>
 
           <div class="callout callout-amber">
@@ -969,6 +1034,11 @@ curl -X POST --data-binary @data/blocklist-standard.bin \
               <p>A fixed ring of <code>512 × 536 B = 274 KB</code> in PSRAM caches full wire-format DNS replies on 8 MB boards, falling back to a smaller internal-SRAM LRU on no-PSRAM boards.</p>
             </article>
             <article class="card">
+              <svg class="ico acc-ico" aria-hidden="true"><use href="#i-lock"/></svg>
+              <h3>DoH TLS pool (8 MB boards)</h3>
+              <p>Four persistent HTTPS connections carry clean queries verbatim to <code>https://cloudflare-dns.com/dns-query</code> (override with <code>DOH_SET</code>), one query in flight per connection. Strict certificate/hostname validation uses the ESP CA bundle and never an insecure mode; TLS session tickets speed reconnects. A saturated pool queues for at most 250 ms, then falls back to plain <code>1.1.1.1:53</code>; failures mark the pool unhealthy and retry with 30 s → 15 min backoff. No-PSRAM boards keep plain DNS only.</p>
+            </article>
+            <article class="card">
               <svg class="ico acc-ico" aria-hidden="true"><use href="#i-layers"/></svg>
               <h3>Board abstraction</h3>
               <p>Build-time <code>BOARD_ID</code> selects the partition CSV, while runtime <code>esp_psram_get_size()</code> and <code>esp_flash_get_size()</code> override flags so a mis-flagged board still behaves.</p>
@@ -996,6 +1066,8 @@ curl -X POST --data-binary @data/blocklist-standard.bin \
             <pre><code>[boot] esp-adblock M6 (protocol v1)
 [cfg] per-device upload token ready (NVS)
 [psram] 8388608 B detected; cache allocated 512 x 536 B (274 KB)
+[doh] pool ready workers=4 pool=4 PSRAM
+[doh] TLS up conn=0 host=cloudflare-dns.com fresh conns=1 heap_free=NNNNN psram_free=NNNNNNN
 [blocks] mmap @ 0x210000 ok: 222415 domains (1.78 MB)
 [wifi] EVENT wifi_connected ip=192.168.1.53 mode=static rssi=-54
 [dns] listening on udp/:53 and tcp/:53 -> upstream 1.1.1.1:53
@@ -1028,6 +1100,11 @@ curl -X POST --data-binary @data/blocklist-standard.bin \
               <svg class="ico acc-ico" aria-hidden="true"><use href="#i-alert"/></svg>
               <h3>Open-AP window tradeoff</h3>
               <p>The provisioning AP stays unencrypted only until credentials are saved; provision right after flashing so the board immediately joins your WPA2/WPA3 LAN.</p>
+            </article>
+            <article class="card">
+              <svg class="ico acc-ico" aria-hidden="true"><use href="#i-eye"/></svg>
+              <h3>Upstream privacy (DoH)</h3>
+              <p>On 8 MB boards, clean queries leave the board inside a TLS tunnel to the configured DoH provider instead of plaintext UDP <code>:53</code>. That hides query names from your ISP and on-path observers and stops tampering with answers in transit, but it <strong>moves trust to the DoH provider</strong> and does <strong>not</strong> hide the destination or TLS SNI (<code>cloudflare-dns.com</code>). It is anti-snooping, not anonymity. 4 MB boards keep plain DNS.</p>
             </article>
           </div>
         </section>
@@ -1089,6 +1166,10 @@ curl -X POST --data-binary @data/blocklist-standard.bin \
             <details class="acc-item">
               <summary><span>Native-USB board: console shows no data</span></summary>
               <p>The firmware must be built with USB-CDC-on-boot enabled for that board. Reflash the matching target from §03.</p>
+            </details>
+            <details class="acc-item">
+              <summary><span>DoH fallback engaged</span></summary>
+              <p><code>doh_fallback</code> rises when the TLS pool cannot serve a query (endpoint unhealthy, pool busy beyond the 250 ms queue, or a queue expiry) and the board answers through plain <code>1.1.1.1:53</code> instead. <code>doh_err</code> counts failed DoH attempts; the board closes the bad connection and retries with exponential backoff from 30 s up to 15 min, recovering on the first successful probe. Check outbound TCP <code>443</code>, the configured URL/certificate chain with <code>DOH_GET</code>, and Wi-Fi. 4 MB boards never run DoH (plain only), so their fallback counter stays 0; query counts and blocking continue normally during fallback.</p>
             </details>
             <details class="acc-item">
               <summary><span>No-PSRAM board</span></summary>

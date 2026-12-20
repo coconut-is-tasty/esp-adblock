@@ -7,6 +7,7 @@
 #include "auto_update.h"
 #include "blocklist_store.h"
 #include "dns_server.h"
+#include "doh.h"
 #include "hostname.h"
 #include "mdns_adv.h"
 #include "serial_proto.h"
@@ -91,6 +92,8 @@ static void cmd_stats(void) {
     dns_server_stats(&s);
     auto_update_info au;
     auto_update_get_info(&au);
+    doh_info di;
+    doh_get_info(&di);
     char bl[16], heap[16], ps[16], up[16], tcp[8];
     snprintf(bl, sizeof(bl), "%u", (unsigned)blocklist_store_count());
     snprintf(heap, sizeof(heap), "%u", (unsigned)ESP.getFreeHeap());
@@ -108,6 +111,11 @@ static void cmd_stats(void) {
     snprintf(lc, sizeof(lc), "%u", (unsigned)au.last_check_at);
     const char *installed = au.installed_sha[0] ? au.installed_sha : "none";
     const char *last_result = au.last_result[0] ? au.last_result : "never";
+    char dok[16], derr[16], dfb[16], dconn[16];
+    snprintf(dok, sizeof(dok), "%u", (unsigned)di.ok);
+    snprintf(derr, sizeof(derr), "%u", (unsigned)di.err);
+    snprintf(dfb, sizeof(dfb), "%u", (unsigned)di.fallback);
+    snprintf(dconn, sizeof(dconn), "%u", (unsigned)di.conns);
 
     const char *kv[][2] = {
         {"queries", q}, {"blocked", b}, {"forwarded", f},
@@ -116,8 +124,10 @@ static void cmd_stats(void) {
         {"psram_free", ps}, {"uptime_ms", up},
         {"last_check_at", lc}, {"last_result", last_result},
         {"installed_sha", installed},
+        {"doh_ok", dok}, {"doh_err", derr}, {"doh_fallback", dfb},
+        {"doh_conns", dconn},
     };
-    char out[512];
+    char out[640];
     if (proto_format_resp(out, sizeof(out), "OK", kv, sizeof(kv) / sizeof(kv[0])))
         Serial.println(out);
     else
@@ -307,6 +317,47 @@ static void cmd_hostname_set(const sp_line *l) {
     resp_ok(tail);
 }
 
+static void cmd_doh_get(void) {
+    doh_info di;
+    doh_get_info(&di);
+    char en[4], conns[16], ok[16], err[16], fb[16];
+    snprintf(en, sizeof(en), "%u", (unsigned)(di.enabled ? 1 : 0));
+    snprintf(conns, sizeof(conns), "%u", (unsigned)di.conns);
+    snprintf(ok, sizeof(ok), "%u", (unsigned)di.ok);
+    snprintf(err, sizeof(err), "%u", (unsigned)di.err);
+    snprintf(fb, sizeof(fb), "%u", (unsigned)di.fallback);
+    const char *kv[][2] = {
+        {"enabled", en}, {"url", di.url}, {"state", di.state},
+        {"conns", conns}, {"ok", ok}, {"err", err}, {"fallback", fb},
+    };
+    char out[400];
+    if (proto_format_resp(out, sizeof(out), "OK", kv,
+                          sizeof(kv) / sizeof(kv[0])))
+        Serial.println(out);
+    else
+        resp_err("doh_format");
+}
+
+static void cmd_doh_set(const sp_line *l) {
+    /* DOH_SET <0|1> [url] */
+    if (l->argc != 1 && l->argc != 2) {
+        resp_err("need 1-2 args: enabled [url]");
+        return;
+    }
+    if (strcmp(l->args[0], "0") != 0 && strcmp(l->args[0], "1") != 0) {
+        resp_err("bad_enabled");
+        return;
+    }
+    const char *url = (l->argc == 2) ? l->args[1] : NULL;
+    doh_set_rc rc = doh_set_config(l->args[0][0] == '1', url);
+    switch (rc) {
+    case DOH_SET_OK: resp_ok("saved"); break;
+    case DOH_SET_BAD_URL: resp_err("bad_url"); break;
+    case DOH_SET_PSRAM_REQUIRED: resp_err("psram_required"); break;
+    default: resp_err("nvs_write"); break;
+    }
+}
+
 /* Dispatch a fully parsed line. */
 static void dispatch(const sp_line *l) {
     switch (l->id) {
@@ -326,6 +377,8 @@ static void dispatch(const sp_line *l) {
     case SP_CMD_AUTOUPD_SET: cmd_autoupd_set(l); break;
     case SP_CMD_HOSTNAME_GET: cmd_hostname_get(); break;
     case SP_CMD_HOSTNAME_SET: cmd_hostname_set(l); break;
+    case SP_CMD_DOH_GET: cmd_doh_get(); break;
+    case SP_CMD_DOH_SET: cmd_doh_set(l); break;
     default:
         Serial.printf("ERR unknown_cmd %s\n", l->verb[0] ? l->verb : "?");
         break;

@@ -15,6 +15,7 @@
 #include "../src/update_verify.h"
 #include "../src/must_resolve.h"
 #include "../src/auto_update.h"
+#include "../src/doh_proto.h"
 
 static int g_fail = 0;
 #define CHECK(cond)                                                            \
@@ -855,6 +856,195 @@ static void test_hostname(void) {
   CHECK(strcmp(l.args[0], "mybox") == 0);
 }
 
+static void test_doh_proto(void) {
+  /* URL validation/normalization */
+  doh_url u;
+  CHECK(doh_url_parse(DOH_URL_DEFAULT, &u));
+  CHECK(strcmp(u.host, "cloudflare-dns.com") == 0);
+  CHECK(u.port == 443);
+  CHECK(strcmp(u.path, "/dns-query") == 0);
+  char fmt[160];
+  CHECK(doh_url_format(&u, fmt, sizeof(fmt)) == strlen(DOH_URL_DEFAULT));
+  CHECK(strcmp(fmt, DOH_URL_DEFAULT) == 0);
+
+  CHECK(doh_url_parse("https://Example.COM:8443/custom?x=1", &u));
+  CHECK(strcmp(u.host, "example.com") == 0 && u.port == 8443);
+  CHECK(strcmp(u.path, "/custom?x=1") == 0);
+  CHECK(doh_url_format(&u, fmt, sizeof(fmt)) > 0);
+  CHECK(strcmp(fmt, "https://example.com:8443/custom?x=1") == 0);
+
+  CHECK(doh_url_parse("https://dns.example", &u));
+  CHECK(strcmp(u.path, "/") == 0 && u.port == 443);
+  CHECK(!doh_url_parse("http://cloudflare-dns.com/dns-query", &u));
+  CHECK(!doh_url_parse("https://user@cloudflare-dns.com/dns-query", &u));
+  CHECK(!doh_url_parse("https://cloudflare-dns.com:0/dns-query", &u));
+  CHECK(!doh_url_parse("https://cloudflare-dns.com:65536/dns-query", &u));
+  CHECK(!doh_url_parse("https://cloudflare-dns.com:abc/dns-query", &u));
+  CHECK(!doh_url_parse("https://-bad.example/dns-query", &u));
+  CHECK(!doh_url_parse("https://cloudflare-dns.com/dns query", &u));
+  CHECK(!doh_url_parse("https://cloudflare-dns.com/dns#frag", &u));
+  CHECK(!doh_url_parse("https:///dns-query", &u));
+  CHECK(!doh_url_parse(NULL, &u));
+
+  /* Request headers + verbatim body (original ID preserved). */
+  CHECK(doh_url_parse(DOH_URL_DEFAULT, &u));
+  char hdr[512];
+  int hn = doh_http_build_headers(&u, 17, hdr, sizeof(hdr));
+  CHECK(hn > 0 && (size_t)hn == strlen(hdr));
+  CHECK(strstr(hdr, "POST /dns-query HTTP/1.1\r\n") == hdr);
+  CHECK(strstr(hdr, "Host: cloudflare-dns.com\r\n") != NULL);
+  CHECK(strstr(hdr, "Content-Type: application/dns-message\r\n") != NULL);
+  CHECK(strstr(hdr, "Accept: application/dns-message\r\n") != NULL);
+  CHECK(strstr(hdr, "Content-Length: 17\r\n") != NULL);
+  CHECK(strstr(hdr, "Connection: keep-alive\r\n\r\n") != NULL);
+  CHECK(strcmp(hdr + hn - 4, "\r\n\r\n") == 0);
+  /* Small cap rejects cleanly. */
+  char tiny[32];
+  CHECK(doh_http_build_headers(&u, 17, tiny, sizeof(tiny)) < 0);
+
+  /* Wire response validation: ID preserved and QR=1 required. */
+  uint8_t req[64];
+  size_t rn = mk_query(req, "example.com", DNS_TYPE_A, 0xBEEF);
+  uint8_t resp[128];
+  size_t rpn = mk_query(resp, "example.com", DNS_TYPE_A, 0xBEEF);
+  resp[2] = 0x81;
+  resp[3] = 0x80;
+  CHECK(doh_wire_response_valid(req, rn, resp, rpn));
+  resp[0] = 0x12; /* query ID mismatch */
+  CHECK(!doh_wire_response_valid(req, rn, resp, rpn));
+  resp[0] = 0xBE; resp[1] = 0xEF;
+  resp[2] = 0x01; /* QR=0 (not a response) */
+  CHECK(!doh_wire_response_valid(req, rn, resp, rpn));
+  resp[2] = 0x81;
+  CHECK(!doh_wire_response_valid(req, rn, resp, 11));
+
+  /* Content-Length response: bytes returned verbatim. */
+  uint8_t http[512];
+  size_t hlen = (size_t)snprintf((char *)http, sizeof(http),
+      "HTTP/1.1 200 OK\r\nContent-Type: application/dns-message\r\n"
+      "Content-Length: %u\r\nConnection: keep-alive\r\n\r\n",
+      (unsigned)rpn);
+  memcpy(http + hlen, resp, rpn);
+  uint8_t out[256];
+  size_t outlen = 0;
+  doh_http_info info;
+  CHECK(doh_http_parse_response(http, hlen + rpn - 1, req, rn, out,
+                                sizeof(out), &outlen, &info) ==
+        DOH_HTTP_INCOMPLETE);
+  doh_http_rc rc = doh_http_parse_response(http, hlen + rpn, req, rn, out,
+                                           sizeof(out), &outlen, &info);
+  CHECK(rc == DOH_HTTP_OK && outlen == rpn && memcmp(out, resp, rpn) == 0);
+  CHECK(info.status == 200 && !info.chunked && info.has_content_length &&
+        info.content_length == rpn && !info.connection_close);
+  CHECK(doh_http_parse_response(http, hlen + rpn, req, rn, out, 8,
+                                &outlen, NULL) == DOH_HTTP_ERR_TOO_BIG);
+
+  /* Response with wrong ID is rejected (ID never rewritten). */
+  uint8_t bad_id[128];
+  memcpy(bad_id, resp, rpn);
+  bad_id[0] ^= 0x01;
+  uint8_t http_bad[512];
+  size_t bhl = (size_t)snprintf((char *)http_bad, sizeof(http_bad),
+      "HTTP/1.1 200 OK\r\nContent-Length: %u\r\n\r\n", (unsigned)rpn);
+  memcpy(http_bad + bhl, bad_id, rpn);
+  CHECK(doh_http_parse_response(http_bad, bhl + rpn, req, rn, out,
+                                sizeof(out), &outlen, NULL) ==
+        DOH_HTTP_ERR_ID);
+
+  /* Connection: close header flag + HTTP/1.0 default close. */
+  const char *close_hdr = "HTTP/1.1 200 OK\r\nContent-Length: 12\r\nConnection: close\r\n\r\n";
+  memcpy(http, close_hdr, strlen(close_hdr));
+  memcpy(http + strlen(close_hdr), resp, 12);
+  CHECK(doh_http_parse_response(http, strlen(close_hdr) + 12, req, rn, out,
+                                sizeof(out), &outlen, &info) == DOH_HTTP_OK);
+  CHECK(info.connection_close);
+  const char *h10 = "HTTP/1.0 200 OK\r\nContent-Length: 12\r\n\r\n";
+  memcpy(http, h10, strlen(h10));
+  memcpy(http + strlen(h10), resp, 12);
+  CHECK(doh_http_parse_response(http, strlen(h10) + 12, req, rn, out,
+                                sizeof(out), &outlen, &info) == DOH_HTTP_OK);
+  CHECK(info.connection_close);
+
+  /* Chunked transfer-encoding response, decoded verbatim. */
+  char chunked[256];
+  size_t chl = (size_t)snprintf(chunked, sizeof(chunked),
+      "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n"
+      "5\r\n");
+  memcpy(chunked + chl, resp, 5);
+  chl += 5;
+  memcpy(chunked + chl, "\r\n", 2); chl += 2;
+  chl += (size_t)snprintf(chunked + chl, sizeof(chunked) - chl, "%zx\r\n",
+                          rpn - 5);
+  memcpy(chunked + chl, resp + 5, rpn - 5);
+  chl += rpn - 5;
+  memcpy(chunked + chl, "\r\n0\r\n\r\n", 7); chl += 7;
+  CHECK(doh_http_parse_response((uint8_t *)chunked, chl - 2, req, rn, out,
+                                sizeof(out), &outlen, &info) ==
+        DOH_HTTP_INCOMPLETE);
+  CHECK(doh_http_parse_response((uint8_t *)chunked, chl, req, rn, out,
+                                sizeof(out), &outlen, &info) == DOH_HTTP_OK);
+  CHECK(outlen == rpn && memcmp(out, resp, rpn) == 0 && info.chunked);
+
+  /* Non-200 and missing length rejected. */
+  const char *s500 = "HTTP/1.1 500 Oops\r\nContent-Length: 12\r\n\r\n";
+  memcpy(http, s500, strlen(s500));
+  memcpy(http + strlen(s500), resp, 12);
+  CHECK(doh_http_parse_response(http, strlen(s500) + 12, req, rn, out,
+                                sizeof(out), &outlen, NULL) ==
+        DOH_HTTP_ERR_STATUS);
+  const char *nolen = "HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n";
+  memcpy(http, nolen, strlen(nolen));
+  memcpy(http + strlen(nolen), resp, 12);
+  CHECK(doh_http_parse_response(http, strlen(nolen) + 12, req, rn, out,
+                                sizeof(out), &outlen, NULL) ==
+        DOH_HTTP_ERR_LENGTH);
+
+  /* Health machine: healthy -> fail -> backoff 30s..15min -> recovered. */
+  doh_health h;
+  doh_health_init(&h);
+  CHECK(h.healthy && strcmp(doh_health_state(&h), "healthy") == 0);
+  CHECK(doh_health_can_attempt(&h, 0));
+  doh_health_mark_fail(&h, 1000);
+  CHECK(!h.healthy && h.fails == 1 && h.backoff_ms == 60000);
+  CHECK(h.next_probe_ms == 31000);
+  CHECK(strcmp(doh_health_state(&h), "backoff") == 0);
+  CHECK(!doh_health_can_attempt(&h, 30999));
+  CHECK(doh_health_can_attempt(&h, 31000));
+  doh_health_mark_fail(&h, 31000);
+  CHECK(h.next_probe_ms == 91000 && h.backoff_ms == 120000);
+  for (int i = 0; i < 12; i++) doh_health_mark_fail(&h, 100000);
+  CHECK(!h.healthy && h.backoff_ms == DOH_BACKOFF_MAX_MS);
+  /* Cap: probe still allowed after 15 min, not before. */
+  uint32_t t = 100000;
+  uint32_t nxt = h.next_probe_ms;
+  CHECK(!doh_health_can_attempt(&h, nxt - 1));
+  CHECK(doh_health_can_attempt(&h, nxt));
+  doh_health_mark_ok(&h);
+  CHECK(h.healthy && h.fails == 0 && h.backoff_ms == DOH_BACKOFF_MIN_MS &&
+        doh_health_can_attempt(&h, t));
+
+  /* Pool admission: full pool queues up to 250 ms then falls back. */
+  CHECK(doh_pool_admit(0, DOH_POOL_SIZE, 0, true) == DOH_ADMIT_RUN);
+  CHECK(doh_pool_admit(3, DOH_POOL_SIZE, 0, true) == DOH_ADMIT_RUN);
+  CHECK(doh_pool_admit(4, DOH_POOL_SIZE, 0, true) == DOH_ADMIT_QUEUE);
+  CHECK(doh_pool_admit(4, DOH_POOL_SIZE, 249, true) == DOH_ADMIT_QUEUE);
+  CHECK(doh_pool_admit(4, DOH_POOL_SIZE, DOH_QUEUE_WAIT_MS, true) ==
+        DOH_ADMIT_FALLBACK);
+  CHECK(doh_pool_admit(4, DOH_POOL_SIZE, 0, false) == DOH_ADMIT_FALLBACK);
+
+  /* Serial verbs parse to dispatch ids. */
+  sp_line l;
+  CHECK(proto_parse("DOH_GET", 7, &l) == SP_OK);
+  CHECK(l.id == SP_CMD_DOH_GET && l.argc == 0);
+  CHECK(proto_parse("DOH_SET 1", 9, &l) == SP_OK);
+  CHECK(l.id == SP_CMD_DOH_SET && l.argc == 1);
+  CHECK(proto_parse("DOH_SET 1 \"https://example.com:8443/dns-query\"", 46,
+                    &l) == SP_OK);
+  CHECK(l.id == SP_CMD_DOH_SET && l.argc == 2);
+  CHECK(strcmp(l.args[0], "1") == 0 &&
+        strcmp(l.args[1], "https://example.com:8443/dns-query") == 0);
+}
+
 static void test_lru(void) {
   lru_entry e[4];
   memset(e, 0, sizeof(e));
@@ -969,6 +1159,8 @@ int main(void) {
   test_update_verbs();
   printf("== test_hostname ==\n");
   test_hostname();
+  printf("== test_doh_proto ==\n");
+  test_doh_proto();
   printf("== test_lru ==\n");
   test_lru();
   printf("== test_board_config ==\n");

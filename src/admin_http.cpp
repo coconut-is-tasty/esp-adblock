@@ -20,6 +20,7 @@
 #include "auto_update.h"
 #include "board_config.h"
 #include "dns_server.h"
+#include "doh.h"
 #include "flash_upload.h"
 #include "secrets.h"
 #include "update_verify.h"
@@ -127,14 +128,17 @@ static void build_stats(void) {
   dns_server_stats(&st);
   auto_update_info au;
   auto_update_get_info(&au);
+  doh_info di;
+  doh_get_info(&di);
   const char *installed = au.installed_sha[0] ? au.installed_sha : "none";
-  char json[768];
+  static char json[1024];
   snprintf(
       json, sizeof(json),
       "{\"queries\":%u,\"blocked\":%u,\"forwarded\":%u,\"forwarded_ok\":%u,"
       "\"cached\":%u,\"errors\":%u,\"blocklist\":%u,"
       "\"heap_free\":%u,\"psram_free\":%u,\"psram_total\":%u,\"uptime_ms\":%u,"
-      "\"last_check_at\":%u,\"last_result\":\"%s\",\"installed_sha\":\"%s\"}"
+      "\"last_check_at\":%u,\"last_result\":\"%s\",\"installed_sha\":\"%s\","
+      "\"doh_ok\":%u,\"doh_err\":%u,\"doh_fallback\":%u,\"doh_conns\":%u}"
       "\n",
       (unsigned)st.queries, (unsigned)st.blocked, (unsigned)st.forwarded,
       (unsigned)st.forwarded_ok, (unsigned)st.cached, (unsigned)st.errors,
@@ -142,7 +146,8 @@ static void build_stats(void) {
       (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM),
       (unsigned)heap_caps_get_total_size(MALLOC_CAP_SPIRAM),
       (unsigned)millis(), (unsigned)au.last_check_at, au.last_result,
-      installed);
+      installed, (unsigned)di.ok, (unsigned)di.err,
+      (unsigned)di.fallback, (unsigned)di.conns);
   reply_str(200, "OK", "application/json", json);
 }
 

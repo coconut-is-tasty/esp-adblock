@@ -47,6 +47,15 @@ blocklist (≈778k domains), and a TTL-aware LRU cache in PSRAM (or SRAM LRU fal
   runs an embedded must-resolve self-test, and rolls back to `blocklist.prev.bin`
   on failure. Weekly by default on PSRAM boards (off on no-PSRAM), with manual
   `UPDATE_CHECK` / `UPDATE_NOW` / `LIST_ROLLBACK` serial verbs and a site card.
+- **DoH upstream (M10b, 8 MB PSRAM boards)** — clean queries are forwarded
+  verbatim over a pool of 4 persistent strict-TLS HTTPS connections (ESP CA
+  bundle, SNI + hostname check, no insecure mode, TLS session resumption) to
+  `https://cloudflare-dns.com/dns-query` (override with `DOH_SET`), one query
+  in flight per connection. Saturation queues up to 250 ms, then falls back
+  automatically to plain `1.1.1.1:53`; failures mark the pool unhealthy with
+  exponential backoff 30 s → 15 min and recover on the first successful probe.
+  Default on for PSRAM boards; 4 MB boards keep plain DNS only (`DOH_SET 1`
+  returns `ERR psram_required`).
 - **Hardened** — task watchdog, Wi-Fi-loss reconnect + restart, daily reboot.
 - **Firefox DoH killer** — `use-application-dns.net → NXDOMAIN` automatically.
 - **Suffix matching** — blocking `doubleclick.net` also blocks
@@ -134,10 +143,10 @@ sign-off. Flash any target from the live site:
         │       no            client ◀──┘   │                   │
         │       │                           │  cache (PSRAM LRU)│
         │       ▼                           │                   │
-        │  rewrite ID ──▶ 1.1.1.1:53        │  blocklist (mmap  │
-        │       ▲              │            │   binary search)  │
-        │       └── restore ───┘            └───────────────────┘
-        │       original ID + relay reply
+        │  DoH pool (4 TLS conns, 8 MB)   │  blocklist (mmap  │
+        │  else plain ──▶ 1.1.1.1:53        │   binary search)  │
+        │       ▲              │            └───────────────────┘
+        │       └─ verbatim reply (client ID preserved)
 ```
 
 ### Partition table (`custom8`, 8 MB flash)
@@ -279,7 +288,7 @@ curl http://<ip>:8080/reset-wifi      # clear Wi-Fi creds + reboot to setup AP
 
 `GET /stats` returns JSON: `queries, blocked, forwarded, forwarded_ok, cached,
 errors, blocklist, heap_free, psram_free, psram_total, uptime_ms, last_check_at,
-last_result, installed_sha`.
+last_result, installed_sha, doh_ok, doh_err, doh_fallback, doh_conns`.
 `POST /upload` validates the 16-byte ESPH header (magic, version, count/length,
 capacity against this board's `blocks` region) **before** erasing flash, then streams
 the body in 4 KB chunks through a flat few-KB buffer while holding the lookup mutex
@@ -290,7 +299,9 @@ SHA-256 as `installed_sha` for the auto-updater. Standard fits all six boards; m
 
 The USB-serial line protocol ([docs/SERIAL_PROTOCOL.md](docs/SERIAL_PROTOCOL.md))
 exposes `STATS` with the same fields plus `UPDATE_CHECK`, `UPDATE_NOW`,
-`LIST_ROLLBACK`, `AUTOUPD_GET`, and `AUTOUPD_SET <0|1> <interval_h>` (1–8760 h).
+`LIST_ROLLBACK`, `AUTOUPD_GET`, `AUTOUPD_SET <0|1> <interval_h>` (1–8760 h),
+and `DOH_GET` / `DOH_SET <0|1> [url]` (8 MB boards; 4 MB boards return
+`ERR psram_required`).
 Auto-update is enabled by default on PSRAM boards (weekly, first check ~30 s after
 boot) and disabled by default on no-PSRAM boards; manual update commands still run
 when the scheduled task is disabled.

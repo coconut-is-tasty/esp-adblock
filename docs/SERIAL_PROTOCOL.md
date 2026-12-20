@@ -51,7 +51,7 @@ beginning with `OK `, `ERR `, or `EVENT `.
 | Command | Response | Notes |
 |---|---|---|
 | `PING` | `OK pong` | Liveness check. |
-| `STATS` | `OK queries=<n> blocked=<n> forwarded=<n> forwarded_ok=<n> cached=<n> errors=<n> tcp=<n> blocklist=<n> heap_free=<n> psram_free=<n> uptime_ms=<n> last_check_at=<n> last_result=<token> installed_sha=<64hex|none>` | Keys match the `/stats` JSON **exactly**. |
+| `STATS` | `OK queries=<n> blocked=<n> forwarded=<n> forwarded_ok=<n> cached=<n> errors=<n> tcp=<n> blocklist=<n> heap_free=<n> psram_free=<n> uptime_ms=<n> last_check_at=<n> last_result=<token> installed_sha=<64hex|none> doh_ok=<n> doh_err=<n> doh_fallback=<n> doh_conns=<n>` | Keys match the `/stats` JSON **exactly**. |
 | `WIFI_GET` | `OK ssid="<ssid>" mode=static\|dhcp ip=<ip> gw=<gw> mask=<mask>` | Or `OK none` if no credentials are stored. For DHCP, `ip/gw/mask` are `0.0.0.0`. |
 | `WIFI_SET "<ssid>" "<pass>"` | `OK saved` | DHCP mode. Reconnects **asynchronously** (no blocking). |
 | `WIFI_SET_STATIC "<ssid>" "<pass>" <ip> <gw> <mask>` | `OK saved` | Static mode. All three must be valid dotted-quads. |
@@ -66,6 +66,8 @@ beginning with `OK `, `ERR `, or `EVENT `.
 | `AUTOUPD_SET <enabled> <interval_h>` | `OK saved` | Sets `cfg/autoupd_enabled` (0/1) and `cfg/au_interval_h` (1–8760 hours). Does not interrupt an in-flight update. |
 | `HOSTNAME_GET` | `OK hostname=<label>` | Current mDNS label (default `esp-adblock`, advertised as `esp-adblock.local`). |
 | `HOSTNAME_SET <label>` | `OK saved hostname=<label>` | Validates 1–32 chars from `[A-Za-z0-9-]`, no dots, no leading/trailing `-`; lowercases, stores NVS `cfg/hostname`, and restarts mDNS on station + setup AP immediately. |
+| `DOH_GET` | `OK enabled=<0\|1> url=<url> state=<healthy\|backoff\|idle\|disabled\|unsupported> conns=<n> ok=<n> err=<n> fallback=<n>` | Current DoH config, health state and counters. `idle` means enabled but not armed (provisioning / no Wi-Fi); `backoff` means the TLS pool is retrying after a failure. |
+| `DOH_SET <enabled> [url]` | `OK saved` | Sets NVS `cfg/doh_enabled` and optionally `cfg/doh_url` (strict `https://host[:port][/path]`). 8 MB PSRAM boards only for `enabled=1`; 4 MB boards return `ERR psram_required`. Omitting `url` keeps the current endpoint. |
 
 `UPDATE_CHECK`, `UPDATE_NOW`, and `LIST_ROLLBACK` are **asynchronous**: the
 `OK started` line only acknowledges queueing. Wait for the matching
@@ -95,6 +97,33 @@ check ~30 s after boot); the manual commands above still run when it is 0.
   (`selftest_failed`/`rollback_failed`). A SHA-256 mismatch is handled the same
   way (`verify_failed` if no prev can be restored).
 
+### DoH upstream behavior
+
+- On 8 MB PSRAM boards (XIAO ESP32-C5, ESP32-S3), clean queries are forwarded
+  to the DoH endpoint as the client's **original DNS wire bytes** in an HTTP
+  `POST` with `Content-Type: application/dns-message`; the response body is
+  returned verbatim, so the DNS transaction ID is preserved end to end.
+- The pool keeps **four** persistent strict-TLS connections (one in-flight
+  query per connection, no pipelining) with TLS session resumption. If all
+  four are busy a query queues for at most **250 ms**, then is served through
+  the existing plain `1.1.1.1:53` upstream (`doh_fallback` increments).
+- TLS, handshake, HTTP and timeout failures close the connection, mark the
+  pool unhealthy and fall back to plain DNS. Retries use exponential backoff
+  from **30 s to 15 min**; the first successful probe recovers the pool. The
+  blocklist/cache path is unchanged.
+- Defaults: `cfg/doh_enabled` is `1` on PSRAM boards and `0` on no-PSRAM
+  boards; `cfg/doh_url` defaults to
+  `https://cloudflare-dns.com/dns-query`. DoH is idle during soft-AP
+  provisioning and arms on station connect. Certificates are validated
+  against the built-in ESP CA bundle with the endpoint hostname used for SNI;
+  insecure mode is never used. **4 MB boards keep plain DNS only** and reject
+  `DOH_SET 1` with `ERR psram_required` (the code is compiled, default-off).
+- `STATS` / `/stats` expose `doh_ok`, `doh_err`, `doh_fallback` and
+  `doh_conns`; `DOH_GET` adds the URL, connection count and the derived
+  health state (`healthy`, `backoff`, `idle`, `disabled`, `unsupported`).
+  `doh_err` counts failed DoH attempts, while `doh_fallback` counts
+  queries served through plain DNS after DoH was intended.
+
 ### Errors
 
 | Error line | Meaning |
@@ -107,6 +136,8 @@ check ~30 s after boot); the manual commands above still run when it is 0.
 | `ERR bad_interval` | `AUTOUPD_SET` second arg must be unsigned decimal digits. |
 | `ERR interval_range` | Interval must be 1–8760 hours. |
 | `ERR bad_hostname` | `HOSTNAME_SET` label must be 1–32 chars `[A-Za-z0-9-]`, no dots, no leading/trailing `-`. |
+| `ERR bad_url` | `DOH_SET` URL must be strict `https://host[:port][/path]` (no userinfo, whitespace, fragments or non-443 insecure schemes). |
+| `ERR psram_required` | `DOH_SET 1` on a 4 MB no-PSRAM board; DoH is an 8 MB-board feature. |
 
 IPv4 fields are validated as strict dotted-quads (`a.b.c.d`, each `0–255`,
 ≤3 digits, no leading sign). `256.1.1.1`, `1.2.3`, `1.2.3.4.5` are rejected.
@@ -164,7 +195,7 @@ EVENT wifi_connected ip=192.168.1.53 rssi=-60
 
 ```
 STATS
-→ OK queries=1284 blocked=712 forwarded=540 forwarded_ok=531 cached=193 errors=3 tcp=0 blocklist=222415 heap_free=148512 psram_free=7961504 uptime_ms=930011 last_check_at=1790000000 last_result=up_to_date installed_sha=<64-hex>
+→ OK queries=1284 blocked=712 forwarded=540 forwarded_ok=531 cached=193 errors=3 tcp=0 blocklist=222415 heap_free=148512 psram_free=7961504 uptime_ms=930011 last_check_at=1790000000 last_result=up_to_date installed_sha=<64-hex> doh_ok=498 doh_err=0 doh_fallback=2 doh_conns=4
 ```
 
 ### 4) Read current config, then clear + reboot (re-provision)
@@ -245,6 +276,34 @@ AUTOUPD_SET 2 24
 AUTOUPD_SET 1 0
 → ERR interval_range
 ```
+
+### 9) DoH upstream (8 MB PSRAM boards)
+
+```
+DOH_GET
+→ OK enabled=1 url=https://cloudflare-dns.com/dns-query state=healthy conns=4 ok=498 err=0 fallback=2
+
+DOH_SET 1 https://dns.google/dns-query
+→ OK saved
+
+DOH_SET 0
+→ OK saved
+
+DOH_GET
+→ OK enabled=0 url=https://dns.google/dns-query state=disabled conns=0 ok=498 err=0 fallback=2
+```
+
+On a 4 MB no-PSRAM board:
+
+```
+DOH_SET 1
+→ ERR psram_required
+```
+
+`DOH_SET 1 <bad-url>` returns `ERR bad_url`; a NVS write failure returns
+`ERR nvs_write`. Changing the URL closes the existing TLS connections and
+reconnects lazily on the next query; disabling DoH closes the pool and returns
+to plain DNS immediately.
 
 ---
 

@@ -289,3 +289,70 @@ below). Other boards not yet owned.
   Hardware bench pending: resolve `esp-adblock.local` on LAN + setup AP, check
   A/AAAA + `_http._tcp` browse (txt board/ver), HOSTNAME_SET round-trip + mDNS
   re-init.
+
+## M10b DoH upstream with TLS pool (2026-12-20)
+
+- Clean queries on 8 MB PSRAM boards (C5/S3) now leave through a persistent
+  pool of **4 strict-TLS HTTPS connections** (`src/doh.cpp` + `src/doh.h`,
+  pure-C helpers in `src/doh_proto.[ch]`), one in-flight query per connection,
+  no pipelining, TLS session resumption. The client's **original DNS wire
+  bytes** are POSTed verbatim (`application/dns-message`) and the response
+  body is returned verbatim (client transaction ID untouched, validated ID+QR
+  by `doh_http_parse_response`). Cache/blocklist path in front is unchanged.
+- Endpoint default `https://cloudflare-dns.com/dns-query`; NVS `cfg/doh_enabled`
+  (default 1 on PSRAM, 0 otherwise) and `cfg/doh_url`. Strict verification:
+  `MBEDTLS_SSL_VERIFY_REQUIRED` + `esp_crt_bundle_attach` + hostname/SNI, never
+  insecure. Provisioning keeps DoH idle (no upstream on the setup AP); it arms
+  on station connect (same gate as auto-update) and disarms on Wi-Fi loss.
+- Pool/queue/PSRAM: `doh_ctx` (4 conns, 16-job queue, 8-slot completion ring),
+  worker stacks (12 KB), jobs and buffers in PSRAM via
+  `xTaskCreatePinnedToCoreWithCaps` + `heap_caps_calloc(SPIRAM)`; global mbedtls
+  allocator redirected to PSRAM with `esp_ptr_external_ram`-checked free.
+  Internal-heap guard `DOH_MIN_FREE_HEAP_BYTES = 61440` (> 60 KB) before
+  connecting/dispatching and after pool-open handshakes.
+- Health/fallback: connect/TLS/HTTP/timeout failures close the connection,
+  mark the pool unhealthy and serve the query from plain `1.1.1.1:53`
+  (`doh_fallback`); exponential backoff 30 s -> 15 min, single probe, first
+  success recovers. Saturated pool queues <= 250 ms (`DOH_QUEUE_WAIT_MS`) then
+  falls back (queue expiry does not poison health).
+- UDP integration (`src/dns_server.cpp`): `doh_udp_pending` table
+  (`DOH_POOL_SIZE + DOH_QUEUE_DEPTH` = 20 slots in PSRAM) keeps the original
+  query + client addr/ID; success sends the response verbatim and caches it;
+  failure/expiry (16 s safety net) re-forwards the saved query through the
+  shared `plain_forward()` path. TCP integration (`src/tcp_relay.cpp`): reads
+  the full 2-byte-length-prefixed query, submits to DoH with a unique token
+  (or plain upstream when inactive/unhealthy), wraps the verbatim response
+  with the 2-byte length, and falls back to the plain TCP upstream on failure
+  or the 16 s wait timeout.
+- Stats/serial: `doh_ok`, `doh_err`, `doh_fallback`, `doh_conns` added to
+  `/stats` JSON, serial `STATS`, the 10 s `[stats]` log and the site console
+  line. `DOH_GET` -> `OK enabled=.. url=.. state=.. conns=.. ok=.. err=..
+  fallback=..`; `DOH_SET <0|1> [url]` -> `OK saved`, errors `bad_enabled`,
+  `bad_url`, `psram_required`, `nvs_write`. Documented in
+  `docs/SERIAL_PROTOCOL.md`.
+- 4 MB no-PSRAM boards (ESP32, C3, C3-OLED, C6) keep plain DNS only: DoH is
+  compiled, default-off, no pool is allocated (`supported=false`) and
+  `DOH_SET 1` returns `ERR psram_required`; the site feature-tier table marks
+  DoH an 8 MB-board feature.
+- Site: §07 DoH card (live ok/err/fallback/conns cells from STATS), §09 TLS-pool
+  internals card + `[doh]` boot-log lines, §10 "Upstream privacy (DoH)" note
+  (hides query names from the ISP and on-path observers, stops in-path
+  tampering, moves trust to the provider, does NOT hide destination/SNI,
+  anti-snooping not anonymity), troubleshooting row "DoH fallback engaged".
+- Tests: `test_doh_proto` in `tests/test_host.c` covers URL parse/format
+  (rejects http/userinfo/bad port/fragment), header builder, ID-preserving
+  verbatim Content-Length + chunked parsing, wrong-ID/non-200/missing-length
+  rejection, health machine healthy -> backoff 30 s..15 min -> recovered, and
+  pool admission queue <= 250 ms -> fallback; serial verb parse for
+  `DOH_GET`/`DOH_SET`. `make test` green.
+- Build/verify: all six boards compiled (`build_matrix.py`, DoH compiled everywhere,
+  pool only on PSRAM boards): C5 1,371,383 B, S3 1,200,895 B (both < 2,097,152 B slot);
+  4 MB ESP32 1,220,856 B, C3 1,316,393 B, C3-OLED 1,343,493 B, C6 1,299,102 B (all
+  < 1,703,936 B slot, default-off). `make test` green; `node --check docs/app.js` OK;
+  headless docs check 0 console errors / 0 failed requests.
+- Hardware bench pending on the C5: flash `app.bin`, confirm `doh_conns=4` after a
+  query and internal heap free > 60 KB with the pool open, record cold/warm query
+  latency from the `[doh] cold/warm query ok ms=..` logs, `DOH_GET`/`DOH_SET` round-trip
+  (`DOH_SET 1` -> `ERR psram_required` on a 4 MB board), upstream-down
+  fallback/backoff/recovery, and wire ID preserved verbatim. Never print or commit
+  the board's NVS token.

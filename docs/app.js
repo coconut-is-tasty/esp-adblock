@@ -943,6 +943,13 @@
   const stHeap = $("#stHeap");
   const stUptime = $("#stUptime");
 
+  /* DoH upstream (M10b) */
+  const dohOk = $("#dohOk");
+  const dohErr = $("#dohErr");
+  const dohFallback = $("#dohFallback");
+  const dohConns = $("#dohConns");
+  const dohConsoleLine = $("#dohConsoleLine");
+
   /* Auto-update card (M9b) */
   const auInstalledCount = $("#auInstalledCount");
   const auInstalledSha = $("#auInstalledSha");
@@ -1408,6 +1415,19 @@
     if (kv.installed_sha !== undefined) applyShaCell(auInstalledSha, kv.installed_sha);
     if (kv.last_check_at !== undefined) applyLastCheck(kv.last_check_at);
     if (kv.last_result !== undefined && auLastResult) auLastResult.textContent = kv.last_result;
+    if (kv.doh_ok !== undefined || kv.doh_err !== undefined || kv.doh_fallback !== undefined || kv.doh_conns !== undefined) {
+      if (dohOk) dohOk.textContent = kv.doh_ok !== undefined ? kv.doh_ok : "—";
+      if (dohErr) dohErr.textContent = kv.doh_err !== undefined ? kv.doh_err : "—";
+      if (dohFallback) dohFallback.textContent = kv.doh_fallback !== undefined ? kv.doh_fallback : "—";
+      if (dohConns) dohConns.textContent = kv.doh_conns !== undefined ? kv.doh_conns : "—";
+      if (dohConsoleLine) {
+        dohConsoleLine.textContent = "DoH: ok=" + (kv.doh_ok || "0") +
+          " err=" + (kv.doh_err || "0") +
+          " fallback=" + (kv.doh_fallback || "0") +
+          " conns=" + (kv.doh_conns || "0") +
+          " · plain 1.1.1.1:53 fallback automatic · 8 MB boards only";
+      }
+    }
   }
 
   function applyWifiPayload(payload) {

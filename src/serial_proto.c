@@ -21,6 +21,8 @@ sp_cmd_id sp_lookup_verb(const char *verb) {
     if (strcmp(verb, "AUTOUPD_SET") == 0) return SP_CMD_AUTOUPD_SET;
     if (strcmp(verb, "HOSTNAME_GET") == 0) return SP_CMD_HOSTNAME_GET;
     if (strcmp(verb, "HOSTNAME_SET") == 0) return SP_CMD_HOSTNAME_SET;
+    if (strcmp(verb, "DOH_GET") == 0) return SP_CMD_DOH_GET;
+    if (strcmp(verb, "DOH_SET") == 0) return SP_CMD_DOH_SET;
     return SP_CMD_UNKNOWN;
 }
 

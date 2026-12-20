@@ -19,6 +19,8 @@
  *   AUTOUPD_SET <0|1> <interval_h>
  *   HOSTNAME_GET
  *   HOSTNAME_SET <label>
+ *   DOH_GET
+ *   DOH_SET <0|1> [url]
  *
  * Tokens are separated by one or more spaces/tabs. Tokens may be
  * double-quoted, in which case they may contain spaces and the escapes
@@ -57,6 +59,8 @@ typedef enum {
     SP_CMD_AUTOUPD_SET,
     SP_CMD_HOSTNAME_GET,
     SP_CMD_HOSTNAME_SET,
+    SP_CMD_DOH_GET,
+    SP_CMD_DOH_SET,
 } sp_cmd_id;
 
 typedef enum {

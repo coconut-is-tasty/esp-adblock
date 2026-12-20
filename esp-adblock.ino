@@ -25,6 +25,7 @@
 #include "src/blocklist_lookup.h"
 #include "src/blocklist_store.h"
 #include "src/dns_server.h"
+#include "src/doh.h"
 #include "src/embedded_list.h"
 #include "src/hash.h"
 #include "src/mdns_adv.h"
@@ -294,6 +295,9 @@ void setup() {
    * manual UPDATE_CHECK/UPDATE_NOW/LIST_ROLLBACK requests arrive over serial).
    * In provisioning mode do not arm the boot check: there is no upstream DNS
    * yet. The loop arms it when the station connects. */
+  /* M10b: persistent DoH TLS pool (PSRAM boards; default off on no-PSRAM).
+   * Idle during provisioning; the loop arms it on station connect. */
+  doh_init(!prov_mode);
   auto_update_init(!prov_mode);
   if (prov_mode) {
     Serial.println(
@@ -348,7 +352,12 @@ void loop() {
              WiFi.localIP().toString().c_str(), WiFi.RSSI());
     serial_emit_event(ev);
     auto_update_arm();
+    doh_arm();
     mdns_adv_start(); /* refresh mDNS on the station interface */
+  }
+  if (!sta_now && last_sta) {
+    doh_disarm();
+    Serial.println("[doh] Wi-Fi down -> idle, plain fallback until reconnect");
   }
   last_sta = sta_now;
 
@@ -394,11 +403,16 @@ void loop() {
     last_report = millis();
     dns_stats s;
     dns_server_stats(&s);
+    doh_info di;
+    doh_get_info(&di);
     Serial.printf("[stats] q=%u blk=%u fwd=%u ok=%u cache=%u err=%u tcp=%d "
+                  "doh_ok=%u doh_err=%u doh_fb=%u doh_conns=%u "
                   "heap=%u psram=%u\n",
                   (unsigned)s.queries, (unsigned)s.blocked,
                   (unsigned)s.forwarded, (unsigned)s.forwarded_ok,
                   (unsigned)s.cached, (unsigned)s.errors, tcp_relay_active(),
+                  (unsigned)di.ok, (unsigned)di.err,
+                  (unsigned)di.fallback, (unsigned)di.conns,
                   (unsigned)ESP.getFreeHeap(),
                   (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
   }

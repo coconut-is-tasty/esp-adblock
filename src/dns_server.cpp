@@ -21,6 +21,7 @@
 #include "tcp_relay.h"
 #include "admin_http.h"
 #include "board_config.h"
+#include "doh.h"
 #include "lru.h"
 
 #include <string.h>
@@ -37,8 +38,24 @@
 #define CACHE_MIN_TTL 5            /* floor: never cache shorter than this (s) */
 #define CACHE_MAX_TTL 3600         /* cap: never cache longer than this (s) */
 #define PENDING_TIMEOUT_MS 4000
+#define DOH_UDP_PENDING (DOH_POOL_SIZE + DOH_QUEUE_DEPTH)
+#define DOH_PENDING_TIMEOUT_MS 16000
 
 static dns_stats g_stats;
+
+typedef struct {
+    bool in_use;
+    uint32_t token;
+    uint32_t client_ip;     /* network order */
+    uint16_t client_port;   /* network order */
+    uint16_t orig_id;
+    uint16_t qlen;
+    uint32_t ts;
+    uint8_t query[UDP_BUF_SIZE];
+} doh_udp_pending;
+
+static doh_udp_pending *g_doh_pending = NULL;
+static uint32_t s_next_doh_token = 1;
 
 typedef struct {
     uint16_t wire_id;       /* ID we put on the forwarded query */
@@ -97,6 +114,33 @@ static uint16_t next_wire_id(void) {
     return id;
 }
 
+/* ---------- DoH pending table (PSRAM; 8 MB boards only) ---------- */
+static doh_udp_pending *doh_pending_find(uint32_t token) {
+    if (!g_doh_pending) return NULL;
+    for (size_t i = 0; i < DOH_UDP_PENDING; i++) {
+        if (g_doh_pending[i].in_use && g_doh_pending[i].token == token)
+            return &g_doh_pending[i];
+    }
+    return NULL;
+}
+
+static doh_udp_pending *doh_pending_alloc(void) {
+    if (!g_doh_pending) return NULL;
+    for (size_t i = 0; i < DOH_UDP_PENDING; i++) {
+        if (!g_doh_pending[i].in_use) return &g_doh_pending[i];
+    }
+    return NULL;
+}
+
+static uint32_t next_doh_token(void) {
+    uint32_t tok;
+    do {
+        tok = s_next_doh_token++;
+        if (s_next_doh_token == 0) s_next_doh_token = 1;
+    } while (doh_pending_find(tok) != NULL);
+    return tok;
+}
+
 /* ---------- Cache ---------- */
 /* Thin adapter over the pure-C LRU helpers (lru.c): the entry array is a flat
  * array of cache_entry; lru_* operate on the embedded lru_entry at offset 0. */
@@ -114,6 +158,29 @@ static cache_entry *cache_alloc(void) {
     int idx = lru_alloc((lru_entry *)g_cache, g_cache_n, millis());
     if (idx < 0) return NULL;
     return &g_cache[idx];
+}
+
+static void cache_store_response(const uint8_t *reply, size_t len) {
+    dns_query q;
+    if (len > CACHE_MAX_PKT || dns_parse_query(reply, len, &q) != DNS_PARSE_OK)
+        return;
+    char norm[DNS_MAX_QNAME];
+    size_t nlen = q.qname_len;
+    if (nlen >= sizeof(norm)) return;
+    memcpy(norm, q.qname, nlen + 1);
+    uint64_t h = blocklist_hash_name(norm, nlen);
+    uint32_t ttl_s = dns_min_ttl(reply, len, 30);
+    if (ttl_s < CACHE_MIN_TTL) ttl_s = CACHE_MIN_TTL;
+    if (ttl_s > CACHE_MAX_TTL) ttl_s = CACHE_MAX_TTL;
+    cache_entry *ce = cache_alloc();
+    if (!ce) return;
+    ce->lru.hash = h;
+    ce->lru.qtype = q.qtype;
+    ce->lru.expire_ms = millis() + (ttl_s * 1000u);
+    ce->len = (uint16_t)len;
+    memcpy(ce->data, reply, len);
+    ce->lru.in_use = 1;
+    ce->lru.last_used = ++g_lru_clock;
 }
 
 /* ---------- Socket setup ---------- */
@@ -145,6 +212,21 @@ int dns_server_init(void) {
                       (unsigned)psram_bytes);
     } else {
         Serial.println("[cache] allocation FAILED; running uncached");
+    }
+
+    /* DoH UDP pending slots (original query retained for plain fallback) live
+     * in PSRAM and only exist on 8 MB boards. */
+    if (psram_bytes > 0) {
+        g_doh_pending = (doh_udp_pending *)heap_caps_calloc(
+            DOH_UDP_PENDING, sizeof(doh_udp_pending),
+            MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+        if (g_doh_pending) {
+            Serial.printf("[doh] UDP pending slots=%u (%u B PSRAM)\n",
+                          (unsigned)DOH_UDP_PENDING,
+                          (unsigned)(DOH_UDP_PENDING * sizeof(doh_udp_pending)));
+        } else {
+            Serial.println("[doh] UDP pending alloc FAILED; DoH will fall back");
+        }
     }
 
     s_sock_client = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
@@ -198,6 +280,69 @@ static void handle_blocked(const uint8_t *req, size_t reqlen, const dns_query *q
     }
 }
 
+/* Forward an original query to the plain DNS upstream with a fresh wire ID.
+ * `already_counted` keeps g_stats.forwarded from double-counting a query that
+ * was first admitted to DoH and later fell back to plain. */
+static void plain_forward(const uint8_t *buf, size_t len, uint16_t orig_id,
+                          uint32_t client_ip, uint16_t client_port,
+                          bool already_counted) {
+    static uint8_t fwd[UDP_BUF_SIZE];
+    if (len > sizeof(fwd)) { g_stats.errors++; return; }
+    pending_slot *ps = pending_alloc();
+    if (!ps) { g_stats.errors++; return; }
+
+    memcpy(fwd, buf, len);
+    uint16_t wire = next_wire_id();
+    dns_set_id(fwd, len, wire);
+
+    ps->wire_id = wire;
+    ps->orig_id = orig_id;
+    ps->client_ip = client_ip;
+    ps->client_port = client_port;
+    ps->ts = millis();
+    ps->in_use = 1;
+
+    int sent = sendto(s_sock_up, fwd, len, 0,
+                      (struct sockaddr *)&s_upstream, sizeof(s_upstream));
+    if (sent < 0) {
+        ps->in_use = 0;
+        g_stats.errors++;
+        return;
+    }
+    if (!already_counted) g_stats.forwarded++;
+}
+
+/* DoH completion callback (main loop via doh_poll). On success the response
+ * bytes are sent verbatim (client ID preserved); on failure the saved original
+ * query is forwarded to plain DNS. */
+static void doh_udp_callback(uint32_t token, const uint8_t *resp, size_t len,
+                             bool ok) {
+    doh_udp_pending *dp = doh_pending_find(token);
+    if (!dp) return;
+
+    struct sockaddr_in to;
+    memset(&to, 0, sizeof(to));
+    to.sin_family = AF_INET;
+    to.sin_addr.s_addr = dp->client_ip;
+    to.sin_port = dp->client_port;
+
+    if (ok && resp && len >= DNS_HDR_LEN && len <= UDP_BUF_SIZE) {
+        send_to_client(resp, len, &to);
+        g_stats.forwarded_ok++;
+        cache_store_response(resp, len);
+        dp->in_use = false;
+        return;
+    }
+
+    uint16_t orig_id = dp->orig_id;
+    uint16_t cport = dp->client_port;
+    uint32_t cip = dp->client_ip;
+    size_t qlen = dp->qlen;
+    doh_note_fallback();
+    plain_forward(dp->query, qlen, orig_id, cip, cport, true);
+    dp->in_use = false;
+}
+
 /* ---------- Main query handling ---------- */
 static void handle_query(const uint8_t *buf, size_t len,
                          const struct sockaddr_in *from) {
@@ -245,30 +390,32 @@ static void handle_query(const uint8_t *buf, size_t len,
         return;
     }
 
-    /* 4) Forward with a fresh wire ID */
-    pending_slot *ps = pending_alloc();
-    if (!ps) { g_stats.errors++; return; }
-
-    static uint8_t fwd[UDP_BUF_SIZE];
-    if (len > sizeof(fwd)) { g_stats.errors++; return; }
-    memcpy(fwd, buf, len);
-    uint16_t wire = next_wire_id();
-    dns_set_id(fwd, len, wire);
-
-    ps->wire_id = wire;
-    ps->orig_id = q.id;
-    ps->client_ip = from->sin_addr.s_addr;
-    ps->client_port = from->sin_port;
-    ps->ts = millis();
-    ps->in_use = 1;
-
-    int sent = sendto(s_sock_up, fwd, len, 0, (struct sockaddr *)&s_upstream, sizeof(s_upstream));
-    if (sent < 0) {
-        ps->in_use = 0;
-        g_stats.errors++;
-        return;
+    /* 4) Upstream: DoH when active/healthy, else plain with a fresh wire ID */
+    if (doh_pool_active()) {
+        doh_udp_pending *dp = doh_pending_alloc();
+        if (dp) {
+            uint32_t tok = next_doh_token();
+            dp->token = tok;
+            dp->orig_id = q.id;
+            dp->client_ip = from->sin_addr.s_addr;
+            dp->client_port = from->sin_port;
+            dp->qlen = (uint16_t)len;
+            dp->ts = millis();
+            memcpy(dp->query, buf, len);
+            dp->in_use = true;
+            doh_submit_rc rc =
+                doh_submit(buf, len, UDP_BUF_SIZE, doh_udp_callback, tok);
+            if (rc != DOH_SUBMIT_REJECTED) {
+                g_stats.forwarded++;
+                return;
+            }
+            dp->in_use = false;
+        }
+        /* Active but unhealthy, pool/queue full or pending table full. */
+        doh_note_fallback();
     }
-    g_stats.forwarded++;
+    plain_forward(buf, len, q.id, from->sin_addr.s_addr, from->sin_port,
+                  false);
 }
 
 /* ---------- Upstream reply ---------- */
@@ -293,32 +440,32 @@ static void handle_upstream(const uint8_t *buf, size_t len) {
 
     /* Cache: parse the question to compute the key; honour the real answer TTL
      * via dns_min_ttl, clamped to [CACHE_MIN_TTL, CACHE_MAX_TTL] seconds. */
-    dns_query q;
-    if (dns_parse_query(reply, len, &q) == DNS_PARSE_OK && len <= CACHE_MAX_PKT) {
-        char norm[DNS_MAX_QNAME];
-        size_t nlen = q.qname_len;
-        memcpy(norm, q.qname, nlen + 1);
-        uint64_t h = blocklist_hash_name(norm, nlen);
-        uint32_t ttl_s = dns_min_ttl(buf, len, 30);
-        if (ttl_s < CACHE_MIN_TTL) ttl_s = CACHE_MIN_TTL;
-        if (ttl_s > CACHE_MAX_TTL) ttl_s = CACHE_MAX_TTL;
-        cache_entry *ce = cache_alloc();
-        if (ce) {
-            ce->lru.hash = h;
-            ce->lru.qtype = q.qtype;
-            ce->lru.expire_ms = millis() + (ttl_s * 1000u);
-            ce->len = (uint16_t)len;
-            memcpy(ce->data, reply, len);
-            ce->lru.in_use = 1;
-            ce->lru.last_used = ++g_lru_clock;
-        }
-    }
+    cache_store_response(reply, len);
     ps->in_use = 0;
 }
 
 /* ---------- Event loop ---------- */
+static void doh_pending_expire(uint32_t now) {
+    if (!g_doh_pending) return;
+    for (size_t i = 0; i < DOH_UDP_PENDING; i++) {
+        doh_udp_pending *dp = &g_doh_pending[i];
+        if (!dp->in_use) continue;
+        if ((uint32_t)(now - dp->ts) <= DOH_PENDING_TIMEOUT_MS) continue;
+        /* Safety net if a worker completion was somehow lost: fall back. */
+        uint16_t orig_id = dp->orig_id;
+        uint16_t cport = dp->client_port;
+        uint32_t cip = dp->client_ip;
+        size_t qlen = dp->qlen;
+        doh_note_fallback();
+        plain_forward(dp->query, qlen, orig_id, cip, cport, true);
+        dp->in_use = false;
+    }
+}
+
 void dns_server_poll(void) {
+    doh_poll(); /* drain DoH completions / queue + 250 ms fallback timer */
     if (s_sock_client < 0 || s_sock_up < 0) return;
+    doh_pending_expire(millis());
 
     fd_set rfds, wfds;
     FD_ZERO(&rfds);
