@@ -64,7 +64,10 @@ BOARD MATRIX (authoritative = partitions CSVs + docs/firmware/<id>/manifest.json
 WEBSITE: docs/index.html + styles.css + app.js, no build step. Flasher: esptool-js 0.7.1 pinned
 (unpkg -> jsdelivr fallback), manifest-driven (firmware/<id>/manifest.json); fileArray data MUST be
 new Uint8Array(buf) (a binary string throws "File 1 data must be a Uint8Array"); chip autodetect via
-loader.chip.CHIP_NAME -> CHIP_FAMILY (keep esp32c3o when detected family is ESP32-C3). Console: ONE
+loader.chip.CHIP_NAME -> CHIP_FAMILY (keep esp32c3o when detected family is ESP32-C3). Flash click
+handler MUST call navigator.serial.requestPort() as its first await (Web Serial user-activation
+window ~5 s) and fail fast on cancel; firmware files download in parallel (Promise.all), never a
+serial loop. Console: ONE
 reader + ONE writer per session; teardownSerial() awaited before every open / on disconnect / on
 device-loss; run-mode setSignals; app-ready gating on the "=== esp-adblock" banner + ~1200ms fallback
 + reset-nudge + never a false "Connected"; content-routed OK (queries= / ssid= / token=); 2s live

@@ -1057,6 +1057,10 @@ main, .footer {
   gap: 12px;
 }
 
+.flash-note {
+  margin: 8px 0 0;
+}
+
 .fallback-panel {
   display: flex;
   align-items: flex-start;

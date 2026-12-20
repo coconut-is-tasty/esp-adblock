@@ -1096,9 +1096,10 @@
     if (files.length === 0) {
       throw new Error("Manifest for " + id + " contains no files");
     }
-    const fileArray = [];
-    for (let i = 0; i < files.length; i += 1) {
-      const f = files[i];
+    /* Fetch every manifest file in parallel: the standard list is ~1.8 MB of
+     * incompressible hash data, so a serial for-loop dominated the pre-flash
+     * wait. Promise.all preserves manifest order in fileArray. */
+    return Promise.all(files.map(async (f) => {
       const relPath = resolveFirmwarePath(id, f.file);
       const rawAddr = (f.offset !== undefined) ? f.offset : f.address;
       const addr = typeof rawAddr === "number" ? rawAddr : parseInt(rawAddr, 16);
@@ -1107,10 +1108,9 @@
         throw new Error("Failed to fetch " + relPath + " (HTTP " + res.status + ")");
       }
       const buf = await res.arrayBuffer();
-      fileArray.push({ address: addr, data: new Uint8Array(buf) });
       appendLog(flashLog, "[download] " + relPath + " @ " + rawAddr + " (" + buf.byteLength + " B)", "log-dim");
-    }
-    return fileArray;
+      return { address: addr, data: new Uint8Array(buf) };
+    }));
   }
 
   function resolveChipFamily(chipName) {
@@ -1808,6 +1808,23 @@
         return;
       }
 
+      /* Web Serial requires requestPort() inside the transient user-activation
+       * window (~5 s). Acquire the port FIRST, before any await, so manifest
+       * fetches / firmware downloads / the esptool CDN import cannot burn the
+       * activation budget and trigger "requestPort() requires user activation". */
+      let port = null;
+      try {
+        port = await navigator.serial.requestPort();
+      } catch (err) {
+        if (err && err.name === "NotFoundError") {
+          appendLog(flashLog, "[cancelled] port selection cancelled", "log-dim");
+        } else {
+          appendLog(flashLog, "[error] " + (err ? err.message : String(err)), "log-err");
+          showToast("Could not open the serial port picker", "err", 4000);
+        }
+        return; /* fail fast: download nothing, leave the UI untouched */
+      }
+
       flashBusy = true;
       flashBtn.disabled = true;
       if (connectBtn) connectBtn.disabled = true;
@@ -1830,7 +1847,6 @@
           throw new Error("esptool-js module missing Transport or ESPLoader");
         }
 
-        const port = await navigator.serial.requestPort();
         transport = new Transport(port, true);
         const loader = new ESPLoader({
           transport,
