@@ -847,7 +847,7 @@
       {file:"../lists/standard/blocklist.bin",address:"0x1B0000",size:"1.78 MB",purpose:"Compiled binary hash set (222,631 domains)"}]},
   esp32c3: { id:"esp32c3", label:"ESP32-C3 SuperMini", chip:"ESP32-C3", esptoolChip:"esp32c3",
     flash:"4 MB", psram:"no PSRAM", usb:"native USB", bootloader:"0x0", cores:1, oled:false,
-    ota:false, blocks:"4 MB layout", status:"awaiting sign-off",
+    ota:false, blocks:"4 MB layout", status:"hardware tested",
     manifest:"firmware/esp32c3/manifest.json",
     files:[
       {file:"bootloader.bin",address:"0x0",size:"~20 KB",purpose:"Second-stage ESP32-C3 bootloader"},
@@ -866,7 +866,7 @@
       {file:"../lists/standard/blocklist.bin",address:"0x1B0000",size:"1.78 MB",purpose:"Compiled binary hash set (222,631 domains)"}]},
   esp32c6: { id:"esp32c6", label:"XIAO ESP32-C6", chip:"ESP32-C6", esptoolChip:"esp32c6",
     flash:"4 MB", psram:"no PSRAM", usb:"native USB", bootloader:"0x0", cores:1, oled:false,
-    ota:false, blocks:"4 MB layout", status:"awaiting sign-off",
+    ota:false, blocks:"4 MB layout", status:"hardware tested",
     manifest:"firmware/esp32c6/manifest.json",
     files:[
       {file:"bootloader.bin",address:"0x0",size:"~22 KB",purpose:"Second-stage ESP32-C6 bootloader"},

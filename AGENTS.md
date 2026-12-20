@@ -55,12 +55,13 @@ Upload limits: blocks region 8 MB = 0x5F0000 = 6,225,920 B (5.94 MiB); 4 MB = 0x
 (2.31 MiB); `board_config` blocks_bytes + runtime s_part->size.
 BOARD MATRIX (authoritative = partitions CSVs + docs/firmware/<id>/manifest.json):
  esp32c5 XIAO ESP32-C5 | 8M/8M PSRAM | native USB | boot 0x2000 | OTA | blocks 0x210000 (5.94MB) | SHIPPING+TESTED
- esp32   ESP32 Dev Module | 4M/no PSRAM | UART CP210x/CH340 | boot 0x1000 | single-app | blocks 0x1B0000
- esp32c3 C3 SuperMini | 4M/no PSRAM | native USB | boot 0x0 | single-app | blocks 0x1B0000
- esp32c3o C3 SuperMini OLED | same as c3 + OLED (see corrected panel spec below)
- esp32c6 XIAO ESP32-C6 | 4M/no PSRAM | native USB | boot 0x0 | single-app | blocks 0x1B0000
- esp32s3 S3 Dev Module | 8M/8M PSRAM | native USB | boot 0x0 | OTA | blocks 0x210000
- Non-C5 = compile/host-verified only, AWAITING hardware sign-off; v1.1.0 gated on sign-offs.
+ esp32   ESP32 Dev Module | 4M/no PSRAM | UART CP210x/CH340 | boot 0x1000 | single-app | blocks 0x1B0000 | AWAITING SIGN-OFF
+ esp32c3 C3 SuperMini | 4M/no PSRAM | native USB | boot 0x0 | single-app | blocks 0x1B0000 | TESTED
+ esp32c3o C3 SuperMini OLED | same as c3 + OLED (see corrected panel spec below) | AWAITING SIGN-OFF
+ esp32c6 XIAO ESP32-C6 | 4M/no PSRAM | native USB | boot 0x0 | single-app | blocks 0x1B0000 | TESTED
+ esp32s3 S3 Dev Module | 8M/8M PSRAM | native USB | boot 0x0 | OTA | blocks 0x210000 | AWAITING SIGN-OFF
+ Awaiting hardware sign-off: esp32, esp32c3o, esp32s3; Hardware-tested: esp32c5
+ (shipping), esp32c3, esp32c6. v1.1.0 gated on the remaining sign-offs.
 WEBSITE: docs/index.html + styles.css + app.js, no build step. Flasher: esptool-js 0.7.1 pinned
 (unpkg -> jsdelivr fallback), manifest-driven (firmware/<id>/manifest.json); fileArray data MUST be
 new Uint8Array(buf) (a binary string throws "File 1 data must be a Uint8Array"); chip autodetect via
@@ -85,8 +86,9 @@ unchanged; app.bin < 2MB.
 CONVENTIONS: commit msgs "Mx: ..." / "fix(web): ..."; secrets.h gitignored, never staged; .gitignore
 allows docs/*.css/js + docs/firmware/<id>/*.bin + manifest.json; never edit the site to hide a
 manifest mismatch (fix the build matrix); never push/tag/release.
-HARDWARE: XIAO ESP32-C5 on desk (tested). ESP32-C3 SuperMini OLED owned/incoming (corrected spec
-below). Other boards not yet owned.
+HARDWARE: XIAO ESP32-C5, ESP32-C3 SuperMini and XIAO ESP32-C6 hardware-tested. ESP32-C3
+SuperMini OLED owned/incoming (corrected spec below). ESP32 Dev Module and ESP32-S3
+Dev Module awaiting hardware sign-off.
 
 ## Corrected C3-OLED panel spec (M7c)
 
@@ -126,7 +128,7 @@ below). Other boards not yet owned.
 - Rebuilt after PSRAM build-define fix: `app_bytes`: esp32c5 1,066,607; esp32 938,928;
   esp32c3 1,013,927; esp32c3o 1,040,925; esp32c6 1,000,646; esp32s3 922,731. Site `BOARDS`
   app labels updated; section 12 + `release/` untouched.
-- Hardware bench pending on the desk C5: flash new `app.bin`, confirm `STATS blocklist=222415`,
+- Hardware bench pending on the desk C5: flash new `app.bin`, confirm `STATS blocklist=222631`,
   standard/max upload with per-device token, measure DNS pause duration, bad-header 400 (old list
   still serving), old baked token 401, and later 4 MB-board max → 413 naming 2,424,832 B.
   Never commit or print the board's NVS token.
@@ -144,7 +146,7 @@ below). Other boards not yet owned.
   running, else `init`, and subscribes loop once.
 - Desk C5 reflashed with rebuilt `app.bin`: `[psram] boot: heap_caps total=8388608 B (8.0 MB)`,
   `[cache] 512 entries x 544 B = 278528 B in PSRAM`, heap 147,904 B, `psram_free=8103216`,
-  `blocklist=222415`, no TWDT error.
+  `blocklist=<current tier count at the time>`, no TWDT error.
 
 ## M9a release cadence + CI (2026-12-19)
 
@@ -172,7 +174,7 @@ below). Other boards not yet owned.
   outputs). Pure helpers + tests in `tests/test_blocklist_pipeline.py` cover the anomaly gate
   (exactly 15% allowed, >15% blocked) and prev rotation/list-manifest schema.
 - Repo growth: ~9.2 MB per publish including rotated prev copies (standard 1.78 MB x2 + max
-  2.83 MB x2); future option is Pages-from-Actions artifact deployment instead of committing
+  2.84 MB x2); future option is Pages-from-Actions artifact deployment instead of committing
   every monthly binary.
 - Lead commit: `M9a: scheduled blocklist refresh CI (validate weekly, publish monthly) with
   anomaly gate + prev rotation + list manifests`.
@@ -421,3 +423,18 @@ below). Other boards not yet owned.
   390 px viewport with no horizontal overflow; 0 console errors.
 - Commit: `fix(web): live connection label, capability-gated DoH row, full docs
   consistency audit`.
+
+## Hardware sign-off update (2026-12-20)
+
+- ESP32-C3 SuperMini and XIAO ESP32-C6 are now **hardware tested** (green pill on the
+  site, `hardware tested` in README/AGENTS). ESP32-C5 stays shipping/tested;
+  ESP32 Dev Module, C3-OLED and ESP32-S3 Dev Module still await sign-off, so v1.1.0
+  remains gated on those three. No release or tag was created; the only published
+  release is v1.0.0.
+- README refreshed end to end against the current firmware: two provisioning paths
+  (USB serial WIFI_SET/WIFI_SET_STATIC and the soft-AP portal, both live on fresh
+  boards), current tier counts/bytes, per-board `blocks` offsets, DoH/auto-update
+  defaults and privacy wording, full serial verb list, mDNS, source layout and host
+  test coverage. Site/docs counts cross-checked against
+  `docs/firmware/lists/{standard,max}/list-manifest.json`; the historical §12
+  v1.0.0 release section (87,677 + blocklist-2026-12-16.bin) is untouched.

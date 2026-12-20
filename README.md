@@ -6,21 +6,22 @@
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](#-license)
 [![Platform: ESP32 Family](https://img.shields.io/badge/Platform-ESP32%20Family-blue.svg)](#-hardware-requirements)
-[![Boards: 6](https://img.shields.io/badge/Boards-6%20ESP32%20targets-00e676.svg)](#multi-board-support-m7)
+[![Boards: 6](https://img.shields.io/badge/Boards-6%20ESP32%20targets-00e676.svg)](#multi-board-support)
 [![Framework: Arduino / ESP-IDF](https://img.shields.io/badge/Framework-Arduino%20%2F%20ESP--IDF-green.svg)](#-architecture)
 [![Live site](https://img.shields.io/badge/site-coconut--is--tasty.github.io%2Fesp--adblock-brightgreen.svg)](https://coconut-is-tasty.github.io/esp-adblock/)
 [![In-browser flasher](https://img.shields.io/badge/flasher-in--browser-00b0ff.svg)](https://coconut-is-tasty.github.io/esp-adblock/#install)
-[![M5 serial console](https://img.shields.io/badge/M5-serial%20console-00e676.svg)](https://coconut-is-tasty.github.io/esp-adblock/#console)
+[![Serial console](https://img.shields.io/badge/serial%20console-00e676.svg)](https://coconut-is-tasty.github.io/esp-adblock/#console)
 
 **🌐 Live site & browser flasher: <https://coconut-is-tasty.github.io/esp-adblock/>** —
 flash, configure and monitor the board from one browser tab.
 
-**A from-scratch DNS sinkhole for the ESP32 family.** Shipping and hardware-tested on
-the Seeed XIAO ESP32-C5, with five more boards (ESP32 Dev Module, ESP32-C3 SuperMini,
-ESP32-C3 SuperMini OLED, XIAO ESP32-C6, ESP32-S3 Dev Module) compiling and passing
-host tests in M7 — awaiting hardware sign-off. No dnsmasq, no Pi-hole, no third-party
+**A from-scratch DNS sinkhole for the ESP32 family.** Hardware-tested on the Seeed
+XIAO ESP32-C5, ESP32-C3 SuperMini and XIAO ESP32-C6; the ESP32 Dev Module,
+ESP32-C3 SuperMini OLED and ESP32-S3 Dev Module compile and pass host tests while
+awaiting hardware sign-off. No dnsmasq, no Pi-hole, no third-party
 libraries, no extra TLS libraries. One non-blocking `select()` loop, an mmap'd sorted FNV-1a
-blocklist (≈778k domains), and a TTL-aware LRU cache in PSRAM (or SRAM LRU fallback).
+blocklist (778k-entry capacity; the shipped standard tier holds 222,631 domains), and a
+TTL-aware LRU cache in PSRAM (or SRAM LRU fallback).
 
 </div>
 
@@ -31,9 +32,10 @@ blocklist (≈778k domains), and a TTL-aware LRU cache in PSRAM (or SRAM LRU fal
 - **DNS sinkhole** — UDP :53 answers blocked names instantly: `A → 0.0.0.0`,
   `AAAA → ::`, everything else (incl. `HTTPS`/type 65) → `NOERROR/NODATA`.
 - **778k domain capacity** — sorted 64-bit FNV-1a hashes in the `blocks` partition,
-  binary-searched over an `mmap` mapping with **zero heap** in the hot path.
-- **PSRAM LRU cache** — 512 raw-response entries honoring the real answer TTL,
-  keeping the internal SRAM budget tiny.
+  binary-searched over an `mmap` mapping with **zero heap** in the hot path; the
+  shipped standard tier uses 222,631 entries.
+- **PSRAM LRU cache** — 512 raw-response entries on 8 MB boards (96-entry SRAM LRU
+  otherwise) honoring the real answer TTL, keeping the internal SRAM budget tiny.
 - **Safe forwarding** — every query gets a unique wire ID; replies are relayed
   with the client's original transaction ID restored (no cross-talk under load).
 - **TCP:53 relay** — full upstream TCP with 2-byte length prefix, so truncated
@@ -55,7 +57,9 @@ blocklist (≈778k domains), and a TTL-aware LRU cache in PSRAM (or SRAM LRU fal
   automatically to plain `1.1.1.1:53`; failures mark the pool unhealthy with
   exponential backoff 30 s → 15 min and recover on the first successful probe.
   Default on for PSRAM boards; 4 MB boards keep plain DNS only (`DOH_SET 1`
-  returns `ERR psram_required`).
+  returns `ERR psram_required`). It hides query names from your ISP and blocks
+  on-path tampering, but moves trust to the DoH provider and does not hide the
+  destination/SNI — anti-snooping, not anonymity.
 - **mDNS / DNS-SD discovery (M10a)** — the board answers at
   `http://esp-adblock.local:8080` (A + AAAA; also on the setup AP), advertises
   `_http._tcp` port `8080` with TXT `board=<id>` / `ver=M6`, and the label is
@@ -69,7 +73,7 @@ blocklist (≈778k domains), and a TTL-aware LRU cache in PSRAM (or SRAM LRU fal
 
 ## 🛠️ Hardware Requirements
 
-Reference build (shipping & tested): Seeed **XIAO ESP32-C5** (`ESP32-C5HR8`).
+Flagship reference build (shipping & tested): Seeed **XIAO ESP32-C5** (`ESP32-C5HR8`).
 
 | Item | Detail |
 |---|---|
@@ -82,21 +86,21 @@ Reference build (shipping & tested): Seeed **XIAO ESP32-C5** (`ESP32-C5HR8`).
 > ⚠️ The sinkhole is a **2.4 GHz** STA by default. No Ethernet MAC — wired would
 > require an SPI W5500 (out of scope).
 
-### Multi-board support (M7)
+### Multi-board support
 
 One source tree builds for **six boards** via `tools/build_matrix.py` (FQBN options
-are discovered from the core, not hardcoded). **Only the XIAO ESP32-C5 is shipping
-and hardware-tested**; the other five compile + pass host tests and await hardware
-sign-off. Flash any target from the live site:
+are discovered from the core, not hardcoded). **Awaiting hardware sign-off:** ESP32
+Dev Module, C3-OLED and ESP32-S3 Dev Module. **Hardware-tested:** XIAO ESP32-C5
+(shipping), ESP32-C3 SuperMini and XIAO ESP32-C6. Flash any target from the live site:
 **<https://coconut-is-tasty.github.io/esp-adblock/#flash>**.
 
 | Board id | FQBN base | Flash | PSRAM | USB | Bootloader | Cores | OLED | Status |
 |---|---|---|---|---|---|---|---|---|
 | `esp32c5` | `XIAO_ESP32C5` | 8 MB | 8 MB | native | `0x2000` | 1 | no | shipping · tested |
 | `esp32` | `esp32` | 4 MB | none | UART bridge | `0x1000` | 2 | no | awaiting hardware sign-off |
-| `esp32c3` | `esp32c3` | 4 MB | none | native CDC | `0x0` | 1 | no | awaiting hardware sign-off |
+| `esp32c3` | `esp32c3` | 4 MB | none | native CDC | `0x0` | 1 | no | hardware tested |
 | `esp32c3o` | `esp32c3` | 4 MB | none | native CDC | `0x0` | 1 | 0.42" 72×40 SSD1306 · I2C 0x3C · SDA GPIO5 · SCL GPIO6 | awaiting hardware sign-off |
-| `esp32c6` | `XIAO_ESP32C6` | 4 MB | none | native CDC | `0x0` | 1 | no | awaiting hardware sign-off |
+| `esp32c6` | `XIAO_ESP32C6` | 4 MB | none | native CDC | `0x0` | 1 | no | hardware tested |
 | `esp32s3` | `esp32s3` | 8 MB | 8 MB | native CDC | `0x0` | 2 | no | awaiting hardware sign-off |
 
 - **8 MB boards** (`esp32c5`, `esp32s3`) use `custom8.csv`: app 2 MB @0x10000,
@@ -191,7 +195,7 @@ CLI="/Applications/Arduino IDE.app/Contents/Resources/app/lib/backend/resources/
 
 ```sh
 cd esp-adblock
-cp secrets.example.h secrets.h          # only the upload TOKEN is needed (Wi-Fi is set up at runtime)
+cp secrets.example.h secrets.h          # required to compile; defaults are fine (Wi-Fi/token are runtime)
 
 CLI="/Applications/Arduino IDE.app/Contents/Resources/app/lib/backend/resources/arduino-cli"
 FQBN="esp32:esp32:XIAO_ESP32C5:FlashSize=8M,PartitionScheme=custom8,PSRAM=enabled"
@@ -213,13 +217,34 @@ FQBN="esp32:esp32:XIAO_ESP32C5:FlashSize=8M,PartitionScheme=custom8,PSRAM=enable
 ### 2️⃣ First-time setup (Wi-Fi provisioning — no rebuild)
 
 The firmware ships with **no baked Wi-Fi credentials**, so the same binary works
-on any network. On first boot (or after a reset) it opens a setup hotspot:
+on any network. On first boot (or after a reset) it starts the setup portal and
+keeps everything else running (USB serial console, DNS :53, admin :8080) while it
+waits for credentials. Two ways in:
+
+**Path 1 · USB serial console (fastest at a desk).** Connect the console at
+115200 baud and send:
+
+```
+WIFI_SET "YourNetwork" "your-password"
+```
+
+or, for static addressing:
+
+```
+WIFI_SET_STATIC "YourNetwork" "your-password" 192.168.1.53 192.168.1.1 255.255.255.0
+```
+
+The board saves to NVS and joins the network without a reboot
+(`EVENT wifi_connected ip=...`). The admin server is also reachable at
+`http://esp-adblock.local:8080` (mDNS) once you are on the same LAN.
+
+**Path 2 · Soft-AP setup portal (headless / phone).**
 
 1. **Power the board** over USB. The serial log prints
    `[prov] AP SSID: esp-adblock-setup (OPEN)  http://192.168.4.1`.
 2. On your **phone/laptop**, join the open Wi-Fi network **`esp-adblock-setup`**
    (it is open — safe because it's a local, internet-less AP with no LAN path).
-3. Open **http://192.168.4.1** in a browser.
+3. Open **http://192.168.4.1** (or **http://esp-adblock.local**) in a browser.
 4. Enter your **Wi-Fi name + password** (and optionally tick *Use static IP* and
    fill IP / gateway / mask). Submit.
 5. The device saves the settings to NVS and switches straight to station mode
@@ -239,12 +264,12 @@ on any network. On first boot (or after a reset) it opens a setup hotspot:
 ### 3️⃣ Build & flash the blocklist
 
 ```sh
-# fetch + build (one list: StevenBlack unified, cached to data/ and reused)
-python3 tools/make_blocklist.py --fetch
+# build the standard tier (cached sources reused; add --fetch to refresh them)
+python3 tools/make_blocklist.py --tier standard --prefer-cache
 #   If your Python lacks CA certs (common on macOS framework builds):
-#   python3 tools/make_blocklist.py --fetch --insecure
+#   python3 tools/make_blocklist.py --tier standard --fetch --insecure
 
-# flash to the "blocks" partition @ 0x210000
+# flash to the "blocks" partition: 0x210000 on 8 MB boards, 0x1B0000 on 4 MB boards
 esptool.py --port <X> --chip esp32c5 --before no_reset \
     write_flash 0x210000 blocklist.bin
 ```
@@ -253,7 +278,7 @@ esptool.py --port <X> --chip esp32c5 --before no_reset \
 u32 count; u32 reserved;` then `count × uint64` sorted hashes from offset **16**.
 On boot the firmware validates the magic and clamps
 `count <= (part->size-16)/8`; on failure it falls back to the embedded seed list.
-**Swap = re-flash @ 0x210000, no firmware rebuild.**
+**Swap = re-flash the `blocks` partition (0x210000 on 8 MB boards, 0x1B0000 on 4 MB boards), no firmware rebuild.**
 
 ### 4️⃣ Point your network at it
 
@@ -302,10 +327,14 @@ SHA-256 as `installed_sha` for the auto-updater. Standard fits all six boards; m
 4 MB boards.
 
 The USB-serial line protocol ([docs/SERIAL_PROTOCOL.md](docs/SERIAL_PROTOCOL.md))
-exposes `STATS` with the same fields plus `UPDATE_CHECK`, `UPDATE_NOW`,
-`LIST_ROLLBACK`, `AUTOUPD_GET`, `AUTOUPD_SET <0|1> <interval_h>` (1–8760 h),
-`DOH_GET` / `DOH_SET <0|1> [url]` (8 MB boards; 4 MB boards return
-`ERR psram_required`), and `HOSTNAME_GET` / `HOSTNAME_SET <label>`.
+exposes `STATS` with the same fields plus `UPDATE_CHECK` / `UPDATE_NOW` /
+`LIST_ROLLBACK` (async `OK started` + `EVENT update_result ...`),
+`AUTOUPD_GET` (`OK enabled=<0|1> interval_h=<n> busy=<0|1>`),
+`AUTOUPD_SET <0|1> <interval_h>` (1–8760 h, `OK saved`), `DOH_GET`
+(`OK enabled=.. url=.. state=.. conns=.. ok=.. err=.. fallback=..`),
+`DOH_SET <0|1> [url]` (`OK saved`; 8 MB boards only for enabling, 4 MB boards
+return `ERR psram_required`), `HOSTNAME_GET` (`OK hostname=<label>`) and
+`HOSTNAME_SET <label>` (`OK saved hostname=<label>`).
 Auto-update is enabled by default on PSRAM boards (weekly, first check ~30 s after
 boot) and disabled by default on no-PSRAM boards; manual update commands still run
 when the scheduled task is disabled.
@@ -329,10 +358,12 @@ make test        # system clang; pure-C modules only, no Arduino headers
 Covers FNV anchor + host/device parity, normalization, parser rejection (opcode,
 QDCOUNT, compression pointer), reply forging (A/AAAA/HTTPS/NODATA/NXDOMAIN),
 suffix walk (bare-TLD safety), header validation, TTL scan, upload validation,
-M9b SHA-256 vectors, manifest parsing/compare, artifact size/SHA mismatch,
-must-resolve self-test pass/fail, rollback selection, and the new serial verbs;
-Python pipeline tests cover tier builds, publish gates/rotation, and generated
-embedded/must-resolve tables.
+SHA-256 vectors, manifest parsing/compare, artifact size/SHA mismatch,
+must-resolve self-test pass/fail, rollback selection, DoH URL/HTTP-response
+parsing with verbatim ID-preserving bodies, DoH health/admission policy,
+hostname validation/NVS round-trip, board config/LRU sizing, and the serial
+verbs; Python pipeline tests cover tier builds, publish gates/rotation, and
+generated embedded/must-resolve tables.
 
 ---
 
@@ -352,17 +383,20 @@ Wi-Fi credentials are **provisioned at runtime** and stored in NVS (namespace
 
 | Define | Purpose |
 |---|---|
-| `ESPHOLE_UPLOAD_TOKEN` | Shared secret required in `X-Blocklist-Token` for `POST /upload` |
+| `ESPHOLE_UPLOAD_TOKEN` | Legacy fallback token for `X-Blocklist-Token`; the board generates its own per-device NVS token on first boot and the baked default is rejected once set |
 | `ESPHOLE_DEFAULT_SSID` / `_PASS` / `_STATIC` / `_IP` / `_GW` / `_MASK` | **Optional** last-resort fallback, used only when NVS is empty. Leave undefined for pure runtime provisioning. |
 
-The firmware **boots and runs with no credentials compiled in** — it enters setup
-mode instead.
+The firmware **boots and runs with no credentials compiled in** — it starts the
+setup portal while the serial console stays available for `WIFI_SET`.
 
-Upstream resolver is `1.1.1.1:53` (override with `-DESPHOLE_UPSTREAM_IP="x.x.x.x"`).
+The plain upstream fallback is `1.1.1.1:53` (override with `-DESPHOLE_UPSTREAM_IP="x.x.x.x"`).
+On 8 MB PSRAM boards DoH to `https://cloudflare-dns.com/dns-query` is the default upstream
+(strict TLS; change or disable it with `DOH_SET <0|1> [url]`), with automatic fallback to
+plain DNS when the TLS pool is unhealthy. 4 MB boards use plain DNS only.
 
 > **Hardening:** task watchdog (30 s), Wi-Fi reconnect every 20 s → restart after
-> 5 min offline, daily reboot fallback. Stats are RAM-only; the *only* flash
-> writes are blocklist uploads.
+> 5 min offline, daily reboot fallback. Stats are RAM-only; flash is written only
+> for NVS settings and blocklist installs (`/upload` or the HTTPS auto-updater).
 
 > **Known limitations:** same-origin ads (YouTube / Twitch / Spotify) are served
 > from the content domain and are not blockable by DNS. Admin server has no TLS —
@@ -440,7 +474,11 @@ esp-adblock/
     update_verify.[ch]    pure C17 SHA-256, manifest parse, update decision, self-test, rollback select
     must_resolve.[ch]     generated embedded must-resolve self-test names (lists/must_resolve.txt)
     auto_update.[ch]/.cpp device glue: strict HTTPS manifest/artifact fetch, task, self-test rollback
-    serial_proto.[ch]     pure C17 serial line parser (v1 + M9b update verbs)
+    doh_proto.[ch]       pure C17 DoH URL/HTTP-response/health/admission helpers
+    doh.[ch]/.cpp        device glue: 4-connection strict-TLS DoH pool + plain fallback
+    hostname.[ch]        pure C17 mDNS label validation + NVS store
+    mdns_adv.[ch]/.cpp   device glue: mDNS/DNS-SD responder (LAN + setup AP)
+    serial_proto.[ch]     pure C17 serial line parser (v1 + update/DoH/hostname verbs)
     serial_cmd.[ch]/.cpp  device glue: USB-serial command dispatch + EVENT lines
     dns_server.[ch]/.cpp       device glue (lwIP select loop, pending table, PSRAM LRU)
     tcp_relay.[ch]/.cpp   device glue: TCP:53 relay (bounded, non-blocking)
@@ -461,6 +499,9 @@ esp-adblock/
 ---
 
 ## 📝 Release Notes
+
+The latest published release is **v1.0.0** (XIAO ESP32-C5 assets); no v1.1.0
+pre-release exists yet. The notes below are kept newest-first.
 
 ### M9b (board auto-update)
 - **Shared streaming installer** — `/upload` now runs through
@@ -497,10 +538,11 @@ esp-adblock/
   issue and aborts), prev-artifact rotation, `list-manifest.json`, and provenance
   updates; see [Blocklist Release Cadence](#-blocklist-release-cadence).
 
-### M7 (multi-board, in progress — v1.1.0 gated on hardware sign-offs)
-- **Six-board matrix** — `esp32c5` (shipping/tested), `esp32`, `esp32c3`,
-  `esp32c3o`, `esp32c6`, `esp32s3` via `tools/build_matrix.py`; per-board bins and
-  manifests in `docs/firmware/<id>/` drive the site's board selector and flasher.
+### M7 (multi-board)
+- **Six-board matrix** — `esp32c5` (shipping/tested), `esp32c3` and `esp32c6`
+  (hardware tested), `esp32`, `esp32c3o` and `esp32s3` (awaiting sign-off) via
+  `tools/build_matrix.py`; per-board bins and manifests in `docs/firmware/<id>/`
+  drive the site's board selector and flasher.
 - **Corrected C3-OLED panel (M7c)** — 0.42 inch **72×40** SSD1306, I2C **0x3C**,
   SDA **GPIO5**, SCL **GPIO6**; 5 pages, column offset 28, mux 0x27, u8g2
   `SSD1306_72X40_ER` init, tight 5×7 font (13-char IPv4 fits), showing brand / IP /
