@@ -7,7 +7,7 @@ USB-serial console + soft-AP provisioning; token-gated live blocklist upload ove
 REPO/DEPLOY: root /Users/naminda/antigravity/esp-adblock; GitHub coconut-is-tasty/esp-adblock;
 Pages = main /docs -> https://coconut-is-tasty.github.io/esp-adblock/. Agents COMMIT but NEVER
 push/tag/release; print those commands for the human.
-MILESTONES: M1/M2 DNS core (UDP+TCP :53, ESPH memory-mapped hash-set, PSRAM cache 512x536B on 8MB
+MILESTONES: M1/M2 DNS core (UDP+TCP :53, ESPH memory-mapped hash-set, PSRAM cache 512x544B on 8MB
 boards / smaller SRAM LRU on no-PSRAM, watchdog + daily reboot). M3 :8080 /stats,/upload,/reset-wifi
 with mutex-protected flash swap. M4 soft-AP "esp-adblock-setup" -> 192.168.4.1 + NVS creds + BOOT-hold.
 M5 serial line protocol v1 (PING/STATS/WIFI_GET/WIFI_SET/WIFI_SET_STATIC/WIFI_CLEAR/REBOOT;
@@ -48,8 +48,8 @@ stay live on fresh boards (no reboot loop); WIFI_SET/portal POST saves NVS and s
 STA without reboot; auto-update held during prov and armed on connect; per-board boot
 banner from board_spec.label + [board] id/flash/psram line; prov-aware site console
 (suppresses reset nudge/no-data state, silent reconnect, banner-truth #connBoard).
-BLOCKLIST: standard 222,415 domains = 1,779,336 B (16-byte header + 222,415 x 8); max 354,360 =
-2,834,896 B (8 MB boards only; 4 MB boards reject it). Manifest records distribution_license=GPL-3.0
+BLOCKLIST: standard 222,631 domains = 1,781,064 B (16-byte header + 222,631 x 8); max 354,473 =
+2,835,800 B (8 MB boards only; 4 MB boards reject it). Manifest records distribution_license=GPL-3.0
 and corresponding_source per tier. Shared bins: docs/firmware/lists/{standard,max}/blocklist.bin.
 Upload limits: blocks region 8 MB = 0x5F0000 = 6,225,920 B (5.94 MiB); 4 MB = 0x250000 = 2,424,832 B
 (2.31 MiB); `board_config` blocks_bytes + runtime s_part->size.
@@ -80,7 +80,7 @@ different subnets. Charge-only USB cables. Classic ESP32 needs CP210x/CH340 driv
 Native-USB boards need USB-CDC-on-boot for the console. No-PSRAM -> SRAM LRU fallback.
 BUILD/TEST: make test (host tests). tools/build_matrix.py emits per-board bins + manifests; DISCOVER
 FQBN option keys via `arduino-cli board list-options <fqbn>` (never hardcode from memory; fail loud on
-invalid keys). C5 regression guard: custom8 offsets + 512-entry cache + 222,415 standard count + serial grammar
+invalid keys). C5 regression guard: custom8 offsets + 512-entry cache + 222,631 standard count + serial grammar
 unchanged; app.bin < 2MB.
 CONVENTIONS: commit msgs "Mx: ..." / "fix(web): ..."; secrets.h gitignored, never staged; .gitignore
 allows docs/*.css/js + docs/firmware/<id>/*.bin + manifest.json; never edit the site to hide a
@@ -391,3 +391,33 @@ below). Other boards not yet owned.
   site logs the skip message and does NOT pulse RTS -> `EVENT wifi_connected` ->
   `[ready]` -> PING answers, no reboot loop. C5 regression re-check, and a
   genuinely frozen board (no banner) must still get the RTS pulse.
+
+## Console UX + docs consistency audit (2026-12-20)
+
+- Connection label is one-way/explicit (`docs/app.js`): port open -> `connecting` +
+  "115200 baud · waiting for board"; first `OK` -> `connected` + "115200 baud · live";
+  `EVENT wifi_connected` -> "Wi-Fi · <ip>"; provisioning detected -> "provisioning ·
+  esp-adblock-setup"; teardown/disconnect -> `disconnected` + "no port". The transient
+  waiting string is never stored in `currentPortLabel` nor reused once connected.
+- DoH console row is capability-gated on the connected board (runtime `STATS
+  psram_free > 0`, board metadata only as a pre-STATS guess): 8 MB boards show live
+  "DoH: ok=.. err=.. fallback=.. conns=.. · endpoint <url>" (`DOH_GET` added to the
+  probe sequence for the URL); 4 MB no-PSRAM boards show only the dim note "DoH
+  upstream not available on this board (4 MB flash / no PSRAM) — upstream is plain
+  DNS 1.1.1.1:53." with `n/a` cells and no zeroed counters; the row is hidden while
+  disconnected. `ERR psram_required` from `DOH_SET` raises an explicit warning toast.
+- Docs audit: user-facing counts now the current published tiers (standard 222,631 =
+  1,781,064 B; max 354,473 = 2,835,800 B) across site/README/AGENTS/SERIAL_PROTOCOL;
+  §12 v1.0.0 release stays historical (87,677 + blocklist-2026-12-16.bin). C6 is
+  documented as 4 MB / no PSRAM / single-app / blocks 0x1B0000 everywhere; OLED is
+  72×40 (0.42") SSD1306 0x3C SDA5/SCL6; cache entry corrected to 512×544 B (272 KB);
+  §03 app-size labels match current manifests (~1.20–1.37 MB); §05 PROTOCOL REFERENCE
+  gains HOSTNAME_GET/SET and full STATS/WIFI_GET shapes; §07 notes the monthly CI
+  publish + weekly board pull; DoH privacy/fallback, `.local`, provisioning-console,
+  413-on-4MB, cable and IP-collision rows verified.
+- Verify: `node --check docs/app.js`; headless mocked-Web-Serial console (8 MB live
+  DoH counters + endpoint, 4 MB dim note + `n/a` cells + psram_required toast, label
+  "115200 baud · live" while connected, provisioning label, row hidden on disconnect);
+  390 px viewport with no horizontal overflow; 0 console errors.
+- Commit: `fix(web): live connection label, capability-gated DoH row, full docs
+  consistency audit`.

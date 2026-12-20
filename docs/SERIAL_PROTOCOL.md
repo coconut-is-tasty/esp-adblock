@@ -195,7 +195,7 @@ EVENT wifi_connected ip=192.168.1.53 rssi=-60
 
 ```
 STATS
-→ OK queries=1284 blocked=712 forwarded=540 forwarded_ok=531 cached=193 errors=3 tcp=0 blocklist=222415 heap_free=148512 psram_free=7961504 uptime_ms=930011 last_check_at=1790000000 last_result=up_to_date installed_sha=<64-hex> doh_ok=498 doh_err=0 doh_fallback=2 doh_conns=4
+→ OK queries=1284 blocked=712 forwarded=540 forwarded_ok=531 cached=193 errors=3 tcp=0 blocklist=222631 heap_free=148512 psram_free=7961504 uptime_ms=930011 last_check_at=1790000000 last_result=up_to_date installed_sha=<64-hex> doh_ok=498 doh_err=0 doh_fallback=2 doh_conns=4
 ```
 
 ### 4) Read current config, then clear + reboot (re-provision)

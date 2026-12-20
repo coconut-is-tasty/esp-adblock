@@ -19,7 +19,7 @@ flash, configure and monitor the board from one browser tab.
 the Seeed XIAO ESP32-C5, with five more boards (ESP32 Dev Module, ESP32-C3 SuperMini,
 ESP32-C3 SuperMini OLED, XIAO ESP32-C6, ESP32-S3 Dev Module) compiling and passing
 host tests in M7 — awaiting hardware sign-off. No dnsmasq, no Pi-hole, no third-party
-libraries, no TLS bloat. One non-blocking `select()` loop, an mmap'd sorted FNV-1a
+libraries, no extra TLS libraries. One non-blocking `select()` loop, an mmap'd sorted FNV-1a
 blocklist (≈778k domains), and a TTL-aware LRU cache in PSRAM (or SRAM LRU fallback).
 
 </div>
@@ -56,6 +56,10 @@ blocklist (≈778k domains), and a TTL-aware LRU cache in PSRAM (or SRAM LRU fal
   exponential backoff 30 s → 15 min and recover on the first successful probe.
   Default on for PSRAM boards; 4 MB boards keep plain DNS only (`DOH_SET 1`
   returns `ERR psram_required`).
+- **mDNS / DNS-SD discovery (M10a)** — the board answers at
+  `http://esp-adblock.local:8080` (A + AAAA; also on the setup AP), advertises
+  `_http._tcp` port `8080` with TXT `board=<id>` / `ver=M6`, and the label is
+  configurable via `HOSTNAME_GET` / `HOSTNAME_SET` (NVS `cfg/hostname`).
 - **Hardened** — task watchdog, Wi-Fi-loss reconnect + restart, daily reboot.
 - **Firefox DoH killer** — `use-application-dns.net → NXDOMAIN` automatically.
 - **Suffix matching** — blocking `doubleclick.net` also blocks
@@ -96,11 +100,11 @@ sign-off. Flash any target from the live site:
 | `esp32s3` | `esp32s3` | 8 MB | 8 MB | native CDC | `0x0` | 2 | no | awaiting hardware sign-off |
 
 - **8 MB boards** (`esp32c5`, `esp32s3`) use `custom8.csv`: app 2 MB @0x10000,
-  `blocks` 5.94 MB @0x210000 (222,415-domain standard list; the optional max
-  tier holds 354,360 domains in 2.83 MB), 512-entry PSRAM cache.
+  `blocks` 5.94 MB @0x210000 (222,631-domain standard list; the optional max
+  tier holds 354,473 domains in 2.84 MB), 512-entry PSRAM cache.
 - **4 MB boards** (`esp32`, `esp32c3`, `esp32c3o`, `esp32c6`) use `custom4.csv`:
   single-app 1.625 MB @0x10000, `blocks` 2.31 MB @0x1B0000 (~303k capacity,
-  73.4% filled by the 222,415-domain standard list; max is rejected). No
+  73.5% filled by the 222,631-domain standard list; max is rejected). No
   PSRAM ⇒ the DNS cache falls back to a 96-entry SRAM LRU (size follows the
   **actual detected** PSRAM at runtime).
 - **C3-OLED corrected panel (M7c):** the `esp32c3o` target drives a **0.42 inch
@@ -294,14 +298,14 @@ capacity against this board's `blocks` region) **before** erasing flash, then st
 the body in 4 KB chunks through a flat few-KB buffer while holding the lookup mutex
 (DNS answers pause roughly 10–30 s during a swap). On success it records the image
 SHA-256 as `installed_sha` for the auto-updater. Standard fits all six boards; max
-(2.83 MB) fits 8 MB boards only and is rejected with HTTP `413` naming the limit on
+(2.84 MB) fits 8 MB boards only and is rejected with HTTP `413` naming the limit on
 4 MB boards.
 
 The USB-serial line protocol ([docs/SERIAL_PROTOCOL.md](docs/SERIAL_PROTOCOL.md))
 exposes `STATS` with the same fields plus `UPDATE_CHECK`, `UPDATE_NOW`,
 `LIST_ROLLBACK`, `AUTOUPD_GET`, `AUTOUPD_SET <0|1> <interval_h>` (1–8760 h),
-and `DOH_GET` / `DOH_SET <0|1> [url]` (8 MB boards; 4 MB boards return
-`ERR psram_required`).
+`DOH_GET` / `DOH_SET <0|1> [url]` (8 MB boards; 4 MB boards return
+`ERR psram_required`), and `HOSTNAME_GET` / `HOSTNAME_SET <label>`.
 Auto-update is enabled by default on PSRAM boards (weekly, first check ~30 s after
 boot) and disabled by default on no-PSRAM boards; manual update commands still run
 when the scheduled task is disabled.
@@ -407,7 +411,7 @@ Refreshes run from `.github/workflows/refresh-blocklists.yml` (Python stdlib onl
   map (`{"standard": N, "max": N}`) and aborts on a >15% count anomaly before writing
   outputs.
 - **Repo-growth note** — each publish commits both new tiers plus their rotated
-  `prev` copies: roughly **9.2 MB per publish** (standard 1.78 MB × 2 + max 2.83 MB ×
+  `prev` copies: roughly **9.2 MB per publish** (standard 1.78 MB × 2 + max 2.84 MB ×
   2), on top of git history. A future option is to publish Pages from a GitHub Actions
   artifact/deployment instead of committing every monthly binary, keeping the git repo
   small.

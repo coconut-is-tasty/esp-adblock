@@ -808,7 +808,7 @@
   }
 
   /* Multi-board definitions (M7) + manifest-driven flasher */
-  const STANDARD_BLOCKLIST_COUNT = "222,415";
+  const STANDARD_BLOCKLIST_COUNT = "222,631";
 
   function resolveFirmwarePath(boardId, file) {
     const parts = ("firmware/" + boardId + "/" + file).split("/");
@@ -834,8 +834,8 @@
       {file:"bootloader.bin",address:"0x2000",size:"~22 KB",purpose:"Second-stage ESP32-C5 bootloader"},
       {file:"partitions.bin",address:"0x8000",size:"3 KB",purpose:"Custom table needed for the blocks region"},
       {file:"boot_app0.bin",address:"0xE000",size:"8 KB",purpose:"otadata selector pointing at app0"},
-      {file:"app.bin",address:"0x10000",size:"~1.07 MB",purpose:"ESP-Adblock M8c firmware image"},
-      {file:"../lists/standard/blocklist.bin",address:"0x210000",size:"1.78 MB",purpose:"Compiled binary hash set (222,415 domains)"}]},
+      {file:"app.bin",address:"0x10000",size:"~1.37 MB",purpose:"ESP-Adblock M10b firmware image"},
+      {file:"../lists/standard/blocklist.bin",address:"0x210000",size:"1.78 MB",purpose:"Compiled binary hash set (222,631 domains)"}]},
   esp32: { id:"esp32", label:"ESP32 Dev Module", chip:"ESP32", esptoolChip:"esp32",
     flash:"4 MB", psram:"no PSRAM", usb:"UART bridge (CP210x/CH340)", bootloader:"0x1000", cores:2,
     oled:false, ota:false, blocks:"4 MB layout", status:"awaiting sign-off",
@@ -843,8 +843,8 @@
     files:[
       {file:"bootloader.bin",address:"0x1000",size:"~24 KB",purpose:"Second-stage ESP32 bootloader"},
       {file:"partitions.bin",address:"0x8000",size:"3 KB",purpose:"Single-app 4 MB partition table"},
-      {file:"app.bin",address:"0x10000",size:"~0.94 MB",purpose:"ESP-Adblock M8c firmware image"},
-      {file:"../lists/standard/blocklist.bin",address:"0x1B0000",size:"1.78 MB",purpose:"Compiled binary hash set (222,415 domains)"}]},
+      {file:"app.bin",address:"0x10000",size:"~1.22 MB",purpose:"ESP-Adblock M10b firmware image"},
+      {file:"../lists/standard/blocklist.bin",address:"0x1B0000",size:"1.78 MB",purpose:"Compiled binary hash set (222,631 domains)"}]},
   esp32c3: { id:"esp32c3", label:"ESP32-C3 SuperMini", chip:"ESP32-C3", esptoolChip:"esp32c3",
     flash:"4 MB", psram:"no PSRAM", usb:"native USB", bootloader:"0x0", cores:1, oled:false,
     ota:false, blocks:"4 MB layout", status:"awaiting sign-off",
@@ -852,8 +852,8 @@
     files:[
       {file:"bootloader.bin",address:"0x0",size:"~20 KB",purpose:"Second-stage ESP32-C3 bootloader"},
       {file:"partitions.bin",address:"0x8000",size:"3 KB",purpose:"Single-app 4 MB partition table"},
-      {file:"app.bin",address:"0x10000",size:"~1.01 MB",purpose:"ESP-Adblock M8c firmware image"},
-      {file:"../lists/standard/blocklist.bin",address:"0x1B0000",size:"1.78 MB",purpose:"Compiled binary hash set (222,415 domains)"}]},
+      {file:"app.bin",address:"0x10000",size:"~1.32 MB",purpose:"ESP-Adblock M10b firmware image"},
+      {file:"../lists/standard/blocklist.bin",address:"0x1B0000",size:"1.78 MB",purpose:"Compiled binary hash set (222,631 domains)"}]},
   esp32c3o: { id:"esp32c3o", label:"ESP32-C3 SuperMini OLED", chip:"ESP32-C3", esptoolChip:"esp32c3",
     flash:"4 MB", psram:"no PSRAM", usb:"native USB", bootloader:"0x0", cores:1, oled:true,
     oledSpec:"SSD1306 72×40 (0.42 inch) · I2C 0x3C · SDA GPIO5 · SCL GPIO6",
@@ -862,8 +862,8 @@
     files:[
       {file:"bootloader.bin",address:"0x0",size:"~20 KB",purpose:"Second-stage ESP32-C3 bootloader"},
       {file:"partitions.bin",address:"0x8000",size:"3 KB",purpose:"Single-app 4 MB partition table"},
-      {file:"app.bin",address:"0x10000",size:"~1.04 MB",purpose:"ESP-Adblock M8c + 72×40 (0.42 inch) SSD1306 OLED firmware"},
-      {file:"../lists/standard/blocklist.bin",address:"0x1B0000",size:"1.78 MB",purpose:"Compiled binary hash set (222,415 domains)"}]},
+      {file:"app.bin",address:"0x10000",size:"~1.34 MB",purpose:"ESP-Adblock M10b + 72×40 (0.42 inch) SSD1306 OLED firmware"},
+      {file:"../lists/standard/blocklist.bin",address:"0x1B0000",size:"1.78 MB",purpose:"Compiled binary hash set (222,631 domains)"}]},
   esp32c6: { id:"esp32c6", label:"XIAO ESP32-C6", chip:"ESP32-C6", esptoolChip:"esp32c6",
     flash:"4 MB", psram:"no PSRAM", usb:"native USB", bootloader:"0x0", cores:1, oled:false,
     ota:false, blocks:"4 MB layout", status:"awaiting sign-off",
@@ -871,8 +871,8 @@
     files:[
       {file:"bootloader.bin",address:"0x0",size:"~22 KB",purpose:"Second-stage ESP32-C6 bootloader"},
       {file:"partitions.bin",address:"0x8000",size:"3 KB",purpose:"Single-app 4 MB partition table"},
-      {file:"app.bin",address:"0x10000",size:"~1.00 MB",purpose:"ESP-Adblock M8c firmware image"},
-      {file:"../lists/standard/blocklist.bin",address:"0x1B0000",size:"1.78 MB",purpose:"Compiled binary hash set (222,415 domains)"}]},
+      {file:"app.bin",address:"0x10000",size:"~1.30 MB",purpose:"ESP-Adblock M10b firmware image"},
+      {file:"../lists/standard/blocklist.bin",address:"0x1B0000",size:"1.78 MB",purpose:"Compiled binary hash set (222,631 domains)"}]},
   esp32s3: { id:"esp32s3", label:"ESP32-S3 Dev Module", chip:"ESP32-S3", esptoolChip:"esp32s3",
     flash:"8 MB", psram:"8 MB", usb:"native USB", bootloader:"0x0", cores:2, oled:false,
     ota:true, blocks:"5.94 MB", status:"awaiting sign-off",
@@ -881,8 +881,8 @@
       {file:"bootloader.bin",address:"0x0",size:"~22 KB",purpose:"Second-stage ESP32-S3 bootloader"},
       {file:"partitions.bin",address:"0x8000",size:"3 KB",purpose:"Custom table needed for the blocks region"},
       {file:"boot_app0.bin",address:"0xE000",size:"8 KB",purpose:"otadata selector pointing at app0"},
-      {file:"app.bin",address:"0x10000",size:"~0.92 MB",purpose:"ESP-Adblock M8c firmware image"},
-      {file:"../lists/standard/blocklist.bin",address:"0x210000",size:"1.78 MB",purpose:"Compiled binary hash set (222,415 domains)"}]}
+      {file:"app.bin",address:"0x10000",size:"~1.20 MB",purpose:"ESP-Adblock M10b firmware image"},
+      {file:"../lists/standard/blocklist.bin",address:"0x210000",size:"1.78 MB",purpose:"Compiled binary hash set (222,631 domains)"}]}
 };
 
   const CHIP_FAMILY = {"ESP32":"esp32","ESP32-C3":"esp32c3","ESP32-C5":"esp32c5","ESP32-C6":"esp32c6","ESP32-S3":"esp32s3"};
@@ -1156,6 +1156,9 @@
   let auBusy = false;
   let auBusyTimer = 0;
   let auConfig = null;
+  let dohEndpoint = "";
+  let dohCounters = null;
+  let lastKnownPsram = null;
 
   function setConnState(state, portText) {
     if (connDot) {
@@ -1170,8 +1173,10 @@
       else connLabel.textContent = "Disconnected";
     }
     if (connPort && typeof portText === "string") {
-      currentPortLabel = portText;
       connPort.textContent = portText;
+      /* The transient "waiting for board" text must never become the reusable
+       * label: the first OK always switches to an explicit live label. */
+      if (state !== "connecting") currentPortLabel = portText;
     }
     if (connectBtn) connectBtn.disabled = !hasSerial || portOpen;
     if (disconnectBtn) disconnectBtn.disabled = !portOpen;
@@ -1417,18 +1422,75 @@
     if (kv.last_check_at !== undefined) applyLastCheck(kv.last_check_at);
     if (kv.last_result !== undefined && auLastResult) auLastResult.textContent = kv.last_result;
     if (kv.doh_ok !== undefined || kv.doh_err !== undefined || kv.doh_fallback !== undefined || kv.doh_conns !== undefined) {
-      if (dohOk) dohOk.textContent = kv.doh_ok !== undefined ? kv.doh_ok : "—";
-      if (dohErr) dohErr.textContent = kv.doh_err !== undefined ? kv.doh_err : "—";
-      if (dohFallback) dohFallback.textContent = kv.doh_fallback !== undefined ? kv.doh_fallback : "—";
-      if (dohConns) dohConns.textContent = kv.doh_conns !== undefined ? kv.doh_conns : "—";
-      if (dohConsoleLine) {
-        dohConsoleLine.textContent = "DoH: ok=" + (kv.doh_ok || "0") +
-          " err=" + (kv.doh_err || "0") +
-          " fallback=" + (kv.doh_fallback || "0") +
-          " conns=" + (kv.doh_conns || "0") +
-          " · plain 1.1.1.1:53 fallback automatic · 8 MB boards only";
+      dohCounters = {
+        ok: kv.doh_ok !== undefined ? kv.doh_ok : "0",
+        err: kv.doh_err !== undefined ? kv.doh_err : "0",
+        fallback: kv.doh_fallback !== undefined ? kv.doh_fallback : "0",
+        conns: kv.doh_conns !== undefined ? kv.doh_conns : "0"
+      };
+      renderDohConsole(kv);
+    }
+  }
+
+  /* DoH is an 8 MB PSRAM-board feature: the runtime STATS psram_free is the
+   * truth, with the selected board's manifest metadata as a pre-STATS guess. */
+  function boardHasPsram(kv) {
+    if (kv && kv.psram_free !== undefined) {
+      lastKnownPsram = Number(kv.psram_free) > 0;
+      return lastKnownPsram;
+    }
+    if (lastKnownPsram !== null) return lastKnownPsram;
+    const b = BOARDS[activeId];
+    return !(b && b.psram === "no PSRAM");
+  }
+
+  function setDohCells(hasPsram) {
+    const cells = [dohOk, dohErr, dohFallback, dohConns];
+    for (let i = 0; i < cells.length; i += 1) {
+      if (!cells[i]) continue;
+      if (!hasPsram) {
+        cells[i].textContent = "n/a";
+      } else if (dohCounters) {
+        cells[i].textContent = [dohCounters.ok, dohCounters.err, dohCounters.fallback, dohCounters.conns][i];
+      } else {
+        cells[i].textContent = "—";
       }
     }
+  }
+
+  function renderDohConsole(kv) {
+    if (!dohConsoleLine) return;
+    if (!serialPort || !portOpen) {
+      dohConsoleLine.hidden = true;
+      return;
+    }
+    const hasPsram = boardHasPsram(kv);
+    setDohCells(hasPsram);
+    dohConsoleLine.hidden = false;
+    if (!hasPsram) {
+      dohConsoleLine.classList.add("log-dim");
+      dohConsoleLine.textContent = "DoH upstream not available on this board (4 MB flash / no PSRAM) — upstream is plain DNS 1.1.1.1:53.";
+      return;
+    }
+    dohConsoleLine.classList.remove("log-dim");
+    const c = dohCounters || { ok: "0", err: "0", fallback: "0", conns: "0" };
+    const endpoint = dohEndpoint || "https://cloudflare-dns.com/dns-query";
+    dohConsoleLine.textContent = "DoH: ok=" + c.ok + " err=" + c.err +
+      " fallback=" + c.fallback + " conns=" + c.conns + " · endpoint " + endpoint;
+  }
+
+  function applyDohPayload(payload) {
+    const kv = parseKvPairs(payload);
+    if (kv.url) dohEndpoint = kv.url;
+    if (kv.ok !== undefined) {
+      dohCounters = {
+        ok: kv.ok,
+        err: kv.err !== undefined ? kv.err : "0",
+        fallback: kv.fallback !== undefined ? kv.fallback : "0",
+        conns: kv.conns !== undefined ? kv.conns : "0"
+      };
+    }
+    renderDohConsole(null);
   }
 
   function applyWifiPayload(payload) {
@@ -1506,6 +1568,7 @@
     if (next === provMode) return;
     provMode = next;
     if (provMode) {
+      if (connPort) connPort.textContent = "provisioning · esp-adblock-setup";
       if (!provHintLogged) {
         provHintLogged = true;
         appendLog(consoleLog, "[console] provisioning mode — set Wi-Fi below (WIFI_SET) or use the esp-adblock-setup portal", "log-ev");
@@ -1525,12 +1588,13 @@
 
     if (line.startsWith("OK ")) {
       lastOkTs = Date.now();
-      setConnState("connected", currentPortLabel);
+      setConnState("connected", "115200 baud · live");
       const payload = line.slice(3);
       const entry = pendingQueue.shift();
       if (payload.includes("queries=") && payload.includes("blocked=")) applyStatsPayload(payload);
       else if (payload.includes("ssid=") || payload.trim() === "none") applyWifiPayload(payload);
       else if (payload.includes("token=")) applyTokenPayload(payload);
+      else if (entry && entry.verb === "DOH_GET") applyDohPayload(payload);
       if (entry) {
         if (!entry.silent) appendLog(consoleLog, line, "log-ok");
         entry.resolve(payload);
@@ -1544,7 +1608,9 @@
       const errBody = line.slice(4);
       const entry = pendingQueue.shift();
       appendLog(consoleLog, line, "log-err");
-      if (!entry || !entry.silent) {
+      if (errBody === "psram_required") {
+        showToast("DoH upstream needs an 8 MB PSRAM board — 4 MB boards use plain DNS", "warn", 5000);
+      } else if (!entry || !entry.silent) {
         showToast("Serial error: " + errBody, "err", 4000);
       }
       if (entry) entry.reject(new Error(errBody));
@@ -1599,6 +1665,7 @@
     sendSerialCmd("WIFI_GET", { silent: true }).catch(() => {});
     sendSerialCmd("TOKEN_GET", { silent: true }).catch(() => {});
     sendSerialCmd("AUTOUPD_GET", { silent: true }).then(applyAutoupdPayload).catch(() => {});
+    sendSerialCmd("DOH_GET", { silent: true }).then(applyDohPayload).catch(() => {});
   }
 
   async function fireProbe(sid) {
@@ -1694,6 +1761,17 @@
     serialPort = null;
     rxBuffer = "";
     portOpen = false;
+    if (dohConsoleLine) {
+      dohConsoleLine.hidden = true;
+      dohConsoleLine.textContent = "";
+    }
+    dohCounters = null;
+    dohEndpoint = "";
+    lastKnownPsram = null;
+    if (dohOk) dohOk.textContent = "—";
+    if (dohErr) dohErr.textContent = "—";
+    if (dohFallback) dohFallback.textContent = "—";
+    if (dohConns) dohConns.textContent = "—";
     if (auBusyTimer) {
       window.clearTimeout(auBusyTimer);
       auBusyTimer = 0;
@@ -1701,6 +1779,7 @@
     auBusy = false;
     setConnBoard("");
     syncAutoUpdateButtons();
+    setConnState("disconnected", "no port");
   }
 
   async function disconnectConsole() {

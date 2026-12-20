@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>ESP-Adblock — Network-Wide DNS Sinkhole on an ESP32 · v1.0.0 (multi-board M7)</title>
-  <meta name="description" content="Open-source DNS-sinkhole ad-blocker across six ESP32 boards (XIAO ESP32-C5 flagship). In-browser Web Serial flasher, USB serial console, runtime Wi-Fi provisioning, per-device upload token, and a canary-excluded 222,415-domain blocklist.">
+  <title>ESP-Adblock — Network-Wide DNS Sinkhole on an ESP32</title>
+  <meta name="description" content="Open-source DNS-sinkhole ad-blocker across six ESP32 boards (XIAO ESP32-C5 flagship). In-browser Web Serial flasher, USB serial console, runtime Wi-Fi provisioning, per-device upload token, and a canary-excluded 222,631-domain blocklist.">
   <meta name="theme-color" content="#060b09">
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23060b09'/%3E%3Cpath d='M16 4 6 8.2v7.3c0 6.3 4.3 11.4 10 12.5 5.7-1.1 10-6.2 10-12.5V8.2L16 4Z' fill='%230d1712' stroke='%233ce081' stroke-width='2.2' stroke-linejoin='round'/%3E%3Cpath d='M11.5 16.2 14.6 19.3 20.8 13' fill='none' stroke='%233fc6ea' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="styles.css">
@@ -116,7 +116,7 @@
           <span class="badge"><svg class="ico" aria-hidden="true"><use href="#i-chip"/></svg>ESP32 family · 6 boards</span>
           <span class="badge"><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg>XIAO C5 flagship · $7</span>
           <span class="badge"><svg class="ico" aria-hidden="true"><use href="#i-bolt"/></svg>No Raspberry Pi</span>
-          <span class="badge"><svg class="ico" aria-hidden="true"><use href="#i-shield"/></svg>222,415 domains</span>
+          <span class="badge"><svg class="ico" aria-hidden="true"><use href="#i-shield"/></svg>222,631 domains</span>
           <span class="badge"><svg class="ico" aria-hidden="true"><use href="#i-layers"/></svg>8 MB PSRAM (8 MB boards)</span>
         </div>
 
@@ -188,7 +188,7 @@
         <section class="sec reveal" id="how-it-works" style="--acc:var(--g)">
           <p class="eyebrow mono">// 01 · HOW IT WORKS</p>
           <h2>DNS sinkhole in three hops</h2>
-          <p class="lead">Every phone, laptop, TV, and smart plug asks DNS for an IP address before opening a connection. ESP-Adblock answers 222,415 known ad and tracker domains with <code>0.0.0.0</code> / <code>::</code> so ads never load; everything else is forwarded to <code>1.1.1.1</code> and cached.</p>
+          <p class="lead">Every phone, laptop, TV, and smart plug asks DNS for an IP address before opening a connection. ESP-Adblock answers 222,631 known ad and tracker domains with <code>0.0.0.0</code> / <code>::</code> so ads never load; everything else is forwarded to <code>1.1.1.1</code> and cached.</p>
 
           <div class="grid-3">
             <article class="card step-card">
@@ -207,7 +207,7 @@
               <div class="step-num mono">STEP 03</div>
               <svg class="ico acc-ico" aria-hidden="true"><use href="#i-globe"/></svg>
               <h3>Clean traffic flows</h3>
-              <p>Allowed names resolve via <code>1.1.1.1</code> and land in a DNS response cache (512 PSRAM entries on 8 MB boards, a smaller SRAM LRU on no-PSRAM boards) serving both UDP and TCP <code>:53</code> with sub-millisecond hits.</p>
+              <p>Allowed names resolve through the upstream: on 8 MB boards a DoH TLS pool (default <code>https://cloudflare-dns.com/dns-query</code>), otherwise plain <code>1.1.1.1</code>; answers land in a DNS response cache (512 PSRAM entries on 8 MB boards, a smaller SRAM LRU on no-PSRAM boards) serving both UDP and TCP <code>:53</code> with sub-millisecond hits.</p>
             </article>
           </div>
 
@@ -222,7 +222,7 @@
         <section class="sec reveal" id="hardware" style="--acc:var(--c)">
           <p class="eyebrow mono">// 02 · HARDWARE</p>
           <h2>Six ESP32 boards, one DNS sinkhole</h2>
-          <p class="lead">Built around the Seeed XIAO ESP32-C5 (flagship, shipping in v1.0.0) plus five more ESP32 boards (M7, in progress — compiles and host-tested, awaiting hardware sign-off) from ~$3 to ~$7.</p>
+          <p class="lead">Built around the Seeed XIAO ESP32-C5 (flagship, shipping in v1.0.0) plus five more ESP32 boards (compiled and host-tested, awaiting hardware sign-off) from ~$3 to ~$7.</p>
 
           <div class="hw-layout">
             <div class="card schematic-card">
@@ -246,7 +246,7 @@
               <div class="card spec-item">
                 <span class="mono spec-k">Flash</span>
                 <strong class="spec-v">4 MB / 8 MB</strong>
-                <span class="spec-d">Holds firmware + the full 222,415-domain memory-mapped blocklist</span>
+                <span class="spec-d">Holds firmware + the full 222,631-domain memory-mapped blocklist</span>
               </div>
               <div class="card spec-item">
                 <span class="mono spec-k">USB</span>
@@ -363,7 +363,7 @@
         <section class="sec reveal" id="flash" style="--acc:var(--g)">
           <p class="eyebrow mono">// 03 · FLASH FIRMWARE</p>
           <h2>Flash from this browser tab</h2>
-          <p class="lead">The browser fetches the selected board's manifest and writes firmware images plus the 222,415-domain blocklist directly over Web Serial — works in recent Chrome, Edge, Brave, Opera, and Firefox builds with Web Serial support.</p>
+          <p class="lead">The browser fetches the selected board's manifest and writes firmware images plus the 222,631-domain blocklist directly over Web Serial — works in recent Chrome, Edge, Brave, Opera, and Firefox builds with Web Serial support.</p>
 
           <div class="card toolcard" id="flasherCard">
             <div class="toolcard-head">
@@ -375,11 +375,11 @@
                 <span>Board</span>
                 <select id="boardSelect" aria-label="Target ESP32 board">
                   <option value="esp32c5" selected>XIAO ESP32-C5 (shipping)</option>
-                  <option value="esp32">ESP32 Dev Module (M7)</option>
-                  <option value="esp32c3">ESP32-C3 SuperMini (M7)</option>
-                  <option value="esp32c3o">ESP32-C3 SuperMini OLED (M7)</option>
-                  <option value="esp32c6">XIAO ESP32-C6 (M7)</option>
-                  <option value="esp32s3">ESP32-S3 Dev Module (M7)</option>
+                  <option value="esp32">ESP32 Dev Module</option>
+                  <option value="esp32c3">ESP32-C3 SuperMini</option>
+                  <option value="esp32c3o">ESP32-C3 SuperMini OLED</option>
+                  <option value="esp32c6">XIAO ESP32-C6</option>
+                  <option value="esp32s3">ESP32-S3 Dev Module</option>
                 </select>
               </label>
               <span class="mono tool-hint">pick your board's USB serial port</span>
@@ -455,14 +455,14 @@
                 <tr>
                   <td><code>app.bin</code></td>
                   <td><code>0x10000</code></td>
-                  <td>~1.07 MB</td>
-                  <td>ESP-Adblock M8c firmware image</td>
+                  <td>~1.37 MB</td>
+                  <td>ESP-Adblock M10b firmware image</td>
                 </tr>
                 <tr>
                   <td><code>blocklist.bin</code></td>
                   <td><code>0x210000</code></td>
                   <td>1.78 MB</td>
-                  <td>Compiled binary hash set (222,415 domains)</td>
+                  <td>Compiled binary hash set (222,631 domains)</td>
                 </tr>
               </tbody>
             </table>
@@ -503,12 +503,12 @@
             <a class="card dl-card" href="firmware/esp32c5/app.bin" download>
               <svg class="ico acc-ico" aria-hidden="true"><use href="#i-download"/></svg>
               <span class="mono dl-name">firmware/esp32c5/app.bin</span>
-              <span class="mono dl-meta">0x10000 · ~1.07 MB</span>
+              <span class="mono dl-meta">0x10000 · ~1.37 MB</span>
             </a>
             <a class="card dl-card" href="firmware/lists/standard/blocklist.bin" download>
               <svg class="ico acc-ico" aria-hidden="true"><use href="#i-download"/></svg>
               <span class="mono dl-name">blocklist.bin</span>
-              <span class="mono dl-meta">0x210000 · 1.78 MB / 222,415</span>
+              <span class="mono dl-meta">0x210000 · 1.78 MB / 222,631</span>
             </a>
           </div>
 
@@ -548,7 +548,7 @@
         <section class="sec reveal" id="console" style="--acc:var(--g)">
           <p class="eyebrow mono">// 05 · SERIAL CONSOLE</p>
           <h2>Talk to the board over native USB</h2>
-          <p class="lead">The line protocol (v1, extended with per-device <code>TOKEN_GET</code> / <code>TOKEN_SET</code> and M9b update verbs) runs at <code>115200</code> baud over the board's serial port (native USB or UART bridge) for live counters, provisioning, upload-token management, auto-update control, and diagnostics.</p>
+          <p class="lead">The line protocol (v1, extended with per-device <code>TOKEN_GET</code> / <code>TOKEN_SET</code>, M9b update verbs, M10a hostname verbs and M10b DoH verbs) runs at <code>115200</code> baud over the board's serial port (native USB or UART bridge) for live counters, provisioning, upload-token management, auto-update control, DoH control, and diagnostics.</p>
 
           <div class="card toolcard" id="consoleCard">
             <div class="console-head">
@@ -643,7 +643,7 @@
             </form>
 
             <div class="log-view mono" id="consoleLog" role="log" aria-live="polite" aria-label="Serial console output"></div>
-            <div class="auto-update-hint mono" id="dohConsoleLine">DoH: — · 8 MB boards only (4 persistent TLS connections, automatic plain fallback)</div>
+            <div class="auto-update-hint mono" id="dohConsoleLine" hidden>DoH: — · 8 MB boards only (4 persistent TLS connections, automatic plain fallback)</div>
 
             <form class="raw-cmd" id="rawCmdForm">
               <span class="raw-prefix mono" aria-hidden="true">›</span>
@@ -655,8 +655,8 @@
               <summary class="mono">PROTOCOL REFERENCE</summary>
               <div class="proto-body mono">
                 <div><code>PING</code> → <code>OK pong</code></div>
-                <div><code>STATS</code> → <code>OK queries=N blocked=N forwarded=N cached=N blocklist=N heap_free=N uptime_ms=N last_check_at=N last_result=up_to_date installed_sha=&lt;64hex|none&gt; doh_ok=N doh_err=N doh_fallback=N doh_conns=N</code></div>
-                <div><code>WIFI_GET</code> → <code>OK ssid="..." mode=dhcp|static ip=A.B.C.D</code></div>
+                <div><code>STATS</code> → <code>OK queries=N blocked=N forwarded=N forwarded_ok=N cached=N errors=N tcp=N blocklist=N heap_free=N psram_free=N uptime_ms=N last_check_at=N last_result=&lt;token&gt; installed_sha=&lt;64hex|none&gt; doh_ok=N doh_err=N doh_fallback=N doh_conns=N</code></div>
+                <div><code>WIFI_GET</code> → <code>OK ssid="..." mode=dhcp|static ip=A.B.C.D gw=A.B.C.D mask=A.B.C.D</code></div>
                 <div><code>WIFI_SET "ssid" "pass"</code> → saves DHCP credentials to NVS and connects</div>
                 <div><code>WIFI_SET_STATIC "ssid" "pass" ip gw mask</code> → saves static IPv4 config and connects</div>
                 <div><code>WIFI_CLEAR</code> → wipes stored Wi-Fi settings and opens setup soft-AP</div>
@@ -669,6 +669,8 @@
                 <div><code>AUTOUPD_SET 1 168</code> → <code>OK saved</code> (enabled 0|1, interval 1–8760 h)</div>
                 <div><code>DOH_GET</code> → <code>OK enabled=1 url=https://cloudflare-dns.com/dns-query state=healthy conns=4 ok=N err=N fallback=N</code></div>
                 <div><code>DOH_SET 1 [url]</code> → <code>OK saved</code> (8 MB boards; 4 MB boards return <code>ERR psram_required</code>)</div>
+                <div><code>HOSTNAME_GET</code> → <code>OK hostname=esp-adblock</code></div>
+                <div><code>HOSTNAME_SET my-dns</code> → <code>OK saved hostname=my-dns</code> (1–32 chars <code>[A-Za-z0-9-]</code>; restarts mDNS)</div>
                 <div><code>REBOOT</code> → restarts the board cleanly</div>
                 <div><code>EVENT ...</code> → async lines (<code>wifi_connected</code>, <code>wifi_failed</code>, <code>prov_started</code>, <code>prov_done</code>, <code>update_result</code>)</div>
               </div>
@@ -792,7 +794,7 @@
   "blocked": 1194,
   "forwarded": 3024,
   "cached": 1872,
-  "blocklist": 222415,
+  "blocklist": 222631,
   "heap_free": 182440,
   "uptime_ms": 8641200,
   "last_check_at": 1790000000,
@@ -821,17 +823,17 @@ curl -X POST --data-binary @data/blocklist-standard.bin \
 
           <h3 id="blocklist-tiers">Blocklist tiers</h3>
           <!-- Blocklist binary assets are GPL-3.0 aggregated data; see firmware/lists/NOTICE.md -->
-          <p class="lead">Two compiled ESPH tiers are published beside their license notices. The standard tier (222,415 domains, 1.78 MB) is the default flashed on all six boards; the max tier (354,360 domains, 2.83 MB) is optional and fits 8 MB boards only.</p>
+          <p class="lead">Two compiled ESPH tiers are published beside their license notices. The standard tier (222,631 domains, 1.78 MB) is the default flashed on all six boards; the max tier (354,473 domains, 2.84 MB) is optional and fits 8 MB boards only.</p>
           <div class="dl-grid">
             <a class="card dl-card" href="firmware/lists/standard/blocklist.bin" download>
               <svg class="ico acc-ico" aria-hidden="true"><use href="#i-download"/></svg>
               <span class="mono dl-name">standard/blocklist.bin</span>
-              <span class="mono dl-meta">222,415 domains · 1.78 MB · fits 4 MB + 8 MB boards</span>
+              <span class="mono dl-meta">222,631 domains · 1.78 MB · fits 4 MB + 8 MB boards</span>
             </a>
             <a class="card dl-card" href="firmware/lists/max/blocklist.bin" download>
               <svg class="ico acc-ico" aria-hidden="true"><use href="#i-download"/></svg>
               <span class="mono dl-name">max/blocklist.bin</span>
-              <span class="mono dl-meta">354,360 domains · 2.83 MB · 8 MB boards only</span>
+              <span class="mono dl-meta">354,473 domains · 2.84 MB · 8 MB boards only</span>
             </a>
           </div>
           <p class="footnote">blocklist data: GPL-3.0 (upstream Hagezi / OISD) · <a href="firmware/lists/NOTICE.md">NOTICE.md</a> · <a href="firmware/lists/LICENSE-GPL-3.0.txt">GPL-3.0 license text</a></p>
@@ -896,7 +898,7 @@ curl -X POST --data-binary @data/blocklist-standard.bin \
             </div>
             <p class="auto-update-hint mono" id="auCfgNote">Scheduled checks: on by default on PSRAM boards (weekly), off by default on no-PSRAM boards.</p>
             <p class="auto-update-hint mono" id="auHint">Connect the USB serial console in §05 to run Check now, Update now, or Rollback against this board.</p>
-            <p class="footnote">The board fetches <code>firmware/lists/standard/list-manifest.json</code> and <code>blocklist.bin</code> over HTTPS with full certificate validation, compares SHA-256 to <code>installed_sha</code>, and installs through the same streaming flash path as <code>/upload</code>. After install it checks the embedded must-resolve list; any hit rolls back to the published <code>blocklist.prev.bin</code> (and a SHA mismatch invalidates the candidate). <strong>Installing pauses DNS answers roughly 10–30 s</strong> while only the needed flash sectors are erased and rewritten. Defaults: <strong>scheduled auto-update on for PSRAM boards</strong> (weekly, first check ~30 s after boot) and <strong>off for no-PSRAM boards</strong>; manual commands still run when scheduled updates are off. Tune with <code>AUTOUPD_SET &lt;0|1&gt; &lt;hours&gt;</code>.</p>
+            <p class="footnote">The board fetches <code>firmware/lists/standard/list-manifest.json</code> and <code>blocklist.bin</code> over HTTPS with full certificate validation, compares SHA-256 to <code>installed_sha</code>, and installs through the same streaming flash path as <code>/upload</code>. After install it checks the embedded must-resolve list; any hit rolls back to the published <code>blocklist.prev.bin</code> (and a SHA mismatch invalidates the candidate). <strong>Installing pauses DNS answers roughly 10–30 s</strong> while only the needed flash sectors are erased and rewritten. Defaults: <strong>scheduled auto-update on for PSRAM boards</strong> (weekly, first check ~30 s after boot) and <strong>off for no-PSRAM boards</strong>; manual commands still run when scheduled updates are off. Tune with <code>AUTOUPD_SET &lt;0|1&gt; &lt;hours&gt;</code>. The published lists themselves are refreshed monthly by CI (<code>.github/workflows/refresh-blocklists.yml</code>, with a count-anomaly gate before publishing); each board pulls the result on its own schedule.</p>
           </div>
 
           <h3 id="doh-upstream">DNS-over-HTTPS upstream</h3>
@@ -982,7 +984,7 @@ curl -X POST --data-binary @data/blocklist-standard.bin \
               <svg class="ico acc-ico" aria-hidden="true"><use href="#i-wrench"/></svg>
               <div>
                 <h3>Exclude canaries + re-upload</h3>
-                <p>Run <code>python3 tools/make_blocklist.py --tier standard --prefer-cache</code> (allowlist in <code>lists/allowlist.txt</code>) and push over <code>/upload</code> with your per-device token. The shipped standard default already excludes the canaries (222,415 domains) — see <a href="https://github.com/coconut-is-tasty/esp-adblock/blob/main/docs/CANARIES.md" target="_blank" rel="noopener noreferrer"><code>docs/CANARIES.md</code></a>.</p>
+                <p>Run <code>python3 tools/make_blocklist.py --tier standard --prefer-cache</code> (allowlist in <code>lists/allowlist.txt</code>) and push over <code>/upload</code> with your per-device token. The shipped standard default already excludes the canaries (222,631 domains) — see <a href="https://github.com/coconut-is-tasty/esp-adblock/blob/main/docs/CANARIES.md" target="_blank" rel="noopener noreferrer"><code>docs/CANARIES.md</code></a>.</p>
               </div>
             </article>
             <article class="card compact-card">
@@ -1005,7 +1007,7 @@ curl -X POST --data-binary @data/blocklist-standard.bin \
         <section class="sec reveal" id="internals" style="--acc:var(--v)">
           <p class="eyebrow mono">// 09 · INTERNALS</p>
           <h2>Partition layout and runtime design</h2>
-          <p class="lead">Custom partitions carve out a dedicated 5.94 MB memory-mapped <code>blocks</code> region so 222,415 domains stay in flash instead of eating heap.</p>
+          <p class="lead">Custom partitions carve out a dedicated 5.94 MB memory-mapped <code>blocks</code> region so 222,631 domains stay in flash instead of eating heap.</p>
 
           <div class="card flashmap-card">
             <div class="flashmap-bar mono" aria-label="8 MB flash partition layout">
@@ -1031,7 +1033,7 @@ curl -X POST --data-binary @data/blocklist-standard.bin \
             <article class="card">
               <svg class="ico acc-ico" aria-hidden="true"><use href="#i-chip"/></svg>
               <h3>PSRAM cache &amp; SRAM fallback</h3>
-              <p>A fixed ring of <code>512 × 536 B = 274 KB</code> in PSRAM caches full wire-format DNS replies on 8 MB boards, falling back to a smaller internal-SRAM LRU on no-PSRAM boards.</p>
+              <p>A fixed ring of <code>512 × 544 B = 272 KB</code> in PSRAM caches full wire-format DNS replies on 8 MB boards, falling back to a smaller internal-SRAM LRU on no-PSRAM boards.</p>
             </article>
             <article class="card">
               <svg class="ico acc-ico" aria-hidden="true"><use href="#i-lock"/></svg>
@@ -1065,10 +1067,10 @@ curl -X POST --data-binary @data/blocklist-standard.bin \
             </div>
             <pre><code>[boot] esp-adblock M6 (protocol v1)
 [cfg] per-device upload token ready (NVS)
-[psram] 8388608 B detected; cache allocated 512 x 536 B (274 KB)
+[psram] 8388608 B detected; cache allocated 512 x 544 B (272 KB)
 [doh] pool ready workers=4 pool=4 PSRAM
 [doh] TLS up conn=0 host=cloudflare-dns.com fresh conns=1 heap_free=NNNNN psram_free=NNNNNNN
-[blocks] mmap @ 0x210000 ok: 222415 domains (1.78 MB)
+[blocks] mmap @ 0x210000 ok: 222631 domains (1.78 MB)
 [wifi] EVENT wifi_connected ip=192.168.1.53 mode=static rssi=-54
 [dns] listening on udp/:53 and tcp/:53 -> upstream 1.1.1.1:53
 [http] control server listening on :8080 (/stats, /upload, /reset-wifi)</code></pre>
@@ -1117,7 +1119,7 @@ curl -X POST --data-binary @data/blocklist-standard.bin \
           <div class="accordion">
             <details class="acc-item">
               <summary><span>Board appears offline right after a fresh reflash</span></summary>
-              <p>That is normal on a clean flash until Wi-Fi is provisioned. Note that upgrading from M4 to M5 preserves existing NVS credentials.</p>
+              <p>That is normal on a clean flash until Wi-Fi is provisioned. NVS credentials are preserved across firmware updates; only <code>WIFI_CLEAR</code> or a BOOT-hold reset wipes them.</p>
             </details>
             <details class="acc-item">
               <summary><span><code>ping</code> works, but <code>curl</code> fails or times out</span></summary>
@@ -1166,6 +1168,10 @@ curl -X POST --data-binary @data/blocklist-standard.bin \
             <details class="acc-item">
               <summary><span>Native-USB board: console shows no data</span></summary>
               <p>The firmware must be built with USB-CDC-on-boot enabled for that board. Reflash the matching target from §03.</p>
+            </details>
+            <details class="acc-item">
+              <summary><span>Console seems to reboot the board while Wi-Fi connects</span></summary>
+              <p>Older site builds pulsed RTS when the PING probe timed out; on native-USB boards RTS is a hardware reset, so a board that was merely joining Wi-Fi rebooted in a loop (<code>rst:0x15 USB_UART_HPSYS</code>). The firmware now answers PING/STATS during the connect (non-blocking boot) and the console never pulses reset once the firmware banner was seen; provisioning mode suppresses the nudge too. If it still resets, check the reset reason for a real crash, and use a data-capable USB cable and a stable power source.</p>
             </details>
             <details class="acc-item">
               <summary><span>DoH fallback engaged</span></summary>
