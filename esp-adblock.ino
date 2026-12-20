@@ -51,6 +51,21 @@
 
 static unsigned long g_wifi_lost_since = 0;
 static unsigned long g_boot_ms = 0;
+static bool g_sta_connecting = false;   /* non-blocking boot connect in flight */
+static unsigned long g_connect_started = 0;
+static bool g_ready_printed = false;
+
+#define WIFI_CONNECT_TIMEOUT_MS 30000UL /* then fall back to provisioning */
+
+/* Print the [ready] line once: after the station connects, or immediately when
+ * the board is serving in provisioning mode. */
+static void print_ready_once() {
+  if (g_ready_printed) return;
+  g_ready_printed = true;
+  Serial.printf(
+      "[ready] esp-adblock serving UDP:53 + TCP:53, admin :8080 (board=%s)\n",
+      board_selected_id());
+}
 
 /* BOOT button held low at reset -> force provisioning. */
 static bool boot_button_held_at_startup() {
@@ -129,34 +144,17 @@ static bool resolve_creds(wifi_creds *c) {
 #endif
 }
 
-/* Connect STA using *c. Returns true once WL_CONNECTED within timeout. */
-static bool wifi_connect(const wifi_creds *c) {
+/* Start the STA connection WITHOUT blocking. The loop() station transition
+ * emits the connected event, arms DoH/auto-update, refreshes mDNS and prints
+ * [ready]. This keeps the serial console (PING/STATS) responsive during the
+ * 1-3 s Wi-Fi join, so the site never mistakes a connecting board for a
+ * frozen one and pulses RTS (which hard-resets native-USB boards). */
+static void wifi_start(const wifi_creds *c) {
   WiFi.mode(WIFI_STA);
   WiFi.setAutoReconnect(true);
   apply_creds_ip(c);
   WiFi.begin(c->ssid, c->pass);
   Serial.printf("[wifi] connecting to %s ...\n", c->ssid);
-  unsigned long start = millis();
-  while (WiFi.status() != WL_CONNECTED && millis() - start < 30000) {
-    delay(200);
-    Serial.print('.');
-  }
-  Serial.println();
-  if (WiFi.status() == WL_CONNECTED) {
-    esp_wifi_set_ps(WIFI_PS_NONE); /* disable power-save for low latency */
-    g_wifi_lost_since = 0;
-    Serial.printf("[Wi-Fi] Connected! IP: %s  RSSI=%d ch=%d\n",
-                  WiFi.localIP().toString().c_str(), WiFi.RSSI(), WiFi.channel());
-    char ev[80];
-    snprintf(ev, sizeof(ev), "wifi_connected ip=%s rssi=%d",
-             WiFi.localIP().toString().c_str(), WiFi.RSSI());
-    serial_emit_event(ev);
-    mdns_adv_start();
-    return true;
-  }
-  Serial.println("[wifi] FAILED to connect");
-  serial_emit_event("wifi_failed");
-  return false;
 }
 
 /* Non-blocking Wi-Fi supervision; restarts if offline too long. */
@@ -225,9 +223,12 @@ void setup() {
     have = resolve_creds(&c);
     if (!have) {
       Serial.println("[wifi] no credentials -> provisioning mode");
-    } else if (!wifi_connect(&c)) {
-      Serial.println("[wifi] connect failed -> provisioning mode");
-      have = false;
+    } else {
+      /* Non-blocking join: the serial console answers PING/STATS during the
+       * 1-3 s Wi-Fi connect (no delay()/wait loop here). */
+      wifi_start(&c);
+      g_sta_connecting = true;
+      g_connect_started = millis();
     }
   }
 
@@ -302,9 +303,8 @@ void setup() {
   if (prov_mode) {
     Serial.println(
         "[prov] waiting for credentials (serial WIFI_SET or web portal both live)");
+    print_ready_once();
   }
-  Serial.printf("[ready] esp-adblock serving UDP:53 + TCP:53, admin :8080 (board=%s)\n",
-                board_selected_id());
 }
 
 /* Non-blocking >5s BOOT-hold detector: forces provisioning at runtime. */
@@ -333,15 +333,31 @@ void loop() {
   serial_cmd_poll();    /* non-blocking: drain USB-serial, dispatch commands */
   esp_task_wdt_reset(); /* feed the watchdog each iteration */
   if (!provision_active()) {
-    wifi_supervise();
+    if (!g_sta_connecting) wifi_supervise();
     boot_button_supervise();
+  }
+
+  /* Non-blocking boot connect: after 30 s without a link, fall back to the
+   * provisioning AP instead of blocking setup() (the old RTS reset loop). */
+  if (g_sta_connecting && WiFi.status() != WL_CONNECTED &&
+      (unsigned long)(millis() - g_connect_started) >=
+          WIFI_CONNECT_TIMEOUT_MS) {
+    g_sta_connecting = false;
+    Serial.println("[wifi] connect timed out -> provisioning mode");
+    serial_emit_event("wifi_failed");
+    serial_emit_event("prov_started");
+    provision_start();
+    Serial.println(
+        "[prov] waiting for credentials (serial WIFI_SET or web portal both live)");
+    print_ready_once();
   }
 
   /* Station connect transition (boot, reconnect, or WIFI_SET while the setup
    * AP was up): emit the event once and arm the auto-update schedule. */
-  static bool last_sta = (WiFi.status() == WL_CONNECTED);
+  static bool last_sta = false;
   bool sta_now = (WiFi.status() == WL_CONNECTED);
   if (sta_now && !last_sta) {
+    g_sta_connecting = false;
     esp_wifi_set_ps(WIFI_PS_NONE);
     g_wifi_lost_since = 0;
     Serial.printf("[Wi-Fi] Connected! IP: %s  RSSI=%d ch=%d\n",
@@ -354,6 +370,7 @@ void loop() {
     auto_update_arm();
     doh_arm();
     mdns_adv_start(); /* refresh mDNS on the station interface */
+    print_ready_once();
   }
   if (!sta_now && last_sta) {
     doh_disarm();

@@ -356,3 +356,38 @@ below). Other boards not yet owned.
   (`DOH_SET 1` -> `ERR psram_required` on a 4 MB board), upstream-down
   fallback/backoff/recovery, and wire ID preserved verbatim. Never print or commit
   the board's NVS token.
+
+## Fix: non-blocking boot Wi-Fi + no RTS reset after banner (2026-12-20)
+
+- Symptom: native-USB boards (ESP32-C6 first reported; applies to C3/S3) reboot-loop
+  with `rst:0x15 USB_UART_HPSYS` during the Wi-Fi join. `setup()` blocked in
+  `wifi_connect()` (30 s `delay(200)` loop) before `loop()` ran, so the serial parser
+  could not answer the site's PING probe; the site then pulsed RTS, which is a
+  hardware reset on native-USB boards.
+- Firmware (`esp-adblock.ino`): the blocking `wifi_connect()` was replaced by a
+  non-blocking `wifi_start()` (mode/config/`WiFi.begin()` only) plus
+  `g_sta_connecting`/`g_connect_started`. The serial parser runs from the first
+  `loop()` iteration, so PING/STATS/WIFI_GET answer during the "connecting" phase
+  (STATS returns the known heap/uptime/blocklist/DoH values; WIFI_GET shows the
+  configured creds with ip 0.0.0.0 until an IP is assigned). `[ready]` is printed
+  exactly once by `print_ready_once()` from the loop station transition after the
+  link is up (or immediately in provisioning mode). After 30 s without a link the
+  board emits `wifi_failed` + `prov_started` and falls back to the provisioning AP
+  instead of blocking. `wifi_supervise()` is skipped while the boot join is in
+  flight; the `wifi_connected` event/mDNS/DoH/auto-update arming moved to the loop
+  transition (single source, no duplicate events).
+- Site (`docs/app.js`): `seenFirmwareBanner` is set in `checkBannerLine()` (which
+  also updates `#connBoard`). `fireProbe()` now refuses to pulse RTS once the
+  firmware banner was seen, logging `board is alive (banner seen) but busy
+  (likely connecting to Wi-Fi) — skipping hardware reset`; only a completely
+  silent port (ROM bootloader / hard crash) gets the reset nudge. The flag resets
+  in `teardownSerial()` and at the start of `connectConsole()`.
+- Tests/build: `make test` green; all six boards compiled: C5 1,369,601 B,
+  S3 1,199,267 B (< 2,097,152 slot); ESP32 1,219,236 B, C3 1,316,103 B,
+  C3-OLED 1,343,205 B, C6 1,297,316 B (< 1,703,936 slot). `node --check docs/app.js`
+  OK; headless mocked-Web-Serial check: banner seen -> 0 RTS pulses + skip log +
+  `connBoard=XIAO ESP32-C6`, silent port -> 1 RTS pulse (regression kept).
+- Hardware bench pending on the C6: flash -> banner -> `[wifi] connecting...` ->
+  site logs the skip message and does NOT pulse RTS -> `EVENT wifi_connected` ->
+  `[ready]` -> PING answers, no reboot loop. C5 regression re-check, and a
+  genuinely frozen board (no banner) must still get the RTS pulse.

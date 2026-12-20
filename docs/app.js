@@ -1141,6 +1141,7 @@
   let liveEnabled = false;
   let appReady = false;
   let probeFired = false;
+  let seenFirmwareBanner = false;
   let lastOkTs = 0;
   let connSessionId = 0;
   let fallbackProbeTimer = 0;
@@ -1485,6 +1486,7 @@
 
   function checkBannerLine(line) {
     if (!/=== esp-adblock/.test(line)) return false;
+    seenFirmwareBanner = true;
     const m = line.match(/\(((?:[^()\\]|\\.)*)\)/);
     const fromBanner = m && m[1] ? m[1].replace(/\\(.)/g, "$1") : "";
     const label = fromBanner || (BOARDS[activeId] ? BOARDS[activeId].label : "");
@@ -1624,6 +1626,16 @@
      * never show the degraded "no data" state here. */
     if (provMode) return;
 
+    /* The firmware banner was seen, so the board is alive and running the
+     * app: it is just busy (typically joining Wi-Fi). On native-USB boards an
+     * RTS pulse is a hardware reset, which would restart the boot and loop
+     * forever. Only pulse RTS when the port is completely silent (ROM
+     * bootloader / hard crash). */
+    if (seenFirmwareBanner) {
+      appendLog(consoleLog, "[console] board is alive (banner seen) but busy (likely connecting to Wi-Fi) — skipping hardware reset", "log-dim");
+      return;
+    }
+
     appendLog(consoleLog, "[console] no reply yet — pulsing reset signal...", "log-dim");
     try {
       await serialPort.setSignals({ requestToSend: true });
@@ -1647,6 +1659,7 @@
     connSessionId += 1;
     appReady = false;
     probeFired = false;
+    seenFirmwareBanner = false;
     lastOkTs = 0;
     if (fallbackProbeTimer) {
       window.clearTimeout(fallbackProbeTimer);
@@ -1709,6 +1722,7 @@
       showToast("Web Serial is not available in this browser", "warn");
       return false;
     }
+    seenFirmwareBanner = false;
     try {
       const port = existingPort || await navigator.serial.requestPort();
       await teardownSerial();
