@@ -27,6 +27,7 @@
 #include "src/dns_server.h"
 #include "src/embedded_list.h"
 #include "src/hash.h"
+#include "src/mdns_adv.h"
 #include "src/provision.h"
 #include "src/serial_cmd.h"
 #include "src/tcp_relay.h"
@@ -149,6 +150,7 @@ static bool wifi_connect(const wifi_creds *c) {
     snprintf(ev, sizeof(ev), "wifi_connected ip=%s rssi=%d",
              WiFi.localIP().toString().c_str(), WiFi.RSSI());
     serial_emit_event(ev);
+    mdns_adv_start();
     return true;
   }
   Serial.println("[wifi] FAILED to connect");
@@ -184,6 +186,7 @@ void setup() {
   delay(600);
   g_boot_ms = millis();
   serial_cmd_init();
+  mdns_adv_init(); /* install NVS cfg/hostname store before any command */
   Serial.println();
   Serial.printf("=== esp-adblock M6 (%s) ===\n", board_selected_label());
   Serial.printf("[sys] cores=%d freq=%u MHz\n", ESP.getChipCores(),
@@ -345,6 +348,7 @@ void loop() {
              WiFi.localIP().toString().c_str(), WiFi.RSSI());
     serial_emit_event(ev);
     auto_update_arm();
+    mdns_adv_start(); /* refresh mDNS on the station interface */
   }
   last_sta = sta_now;
 

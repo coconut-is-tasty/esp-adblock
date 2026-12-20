@@ -15,6 +15,8 @@
 #include "upload_token.h"
 #include "wifi_creds.h"
 
+#include "mdns_adv.h"
+
 #include <errno.h>
 #include <fcntl.h>
 #include <lwip/inet.h>
@@ -450,6 +452,7 @@ void provision_start(void) {
   set_nonblock(s_srv);
   s_active = true;
   Serial.println("[prov] setup server on :80 - waiting for credentials");
+  mdns_adv_start(); /* advertise <hostname>.local on the setup AP as well */
 }
 
 void provision_poll(void) {

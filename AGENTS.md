@@ -260,3 +260,32 @@ below). Other boards not yet owned.
 - Tag `v1.0.0` exists locally and on `origin`, pointing at `ec59a3d` (M6: per-device upload token, canary --exclude, v1.0.0 release prep).
 - Current HEAD before M7c: `17083ba fix(web): align site BOARDS/static text to per-board manifests ...; finish M7 site integration`.
 - `main` has not been pushed ahead of origin; M7/M7b/M7c commits are local until the human pushes.
+
+## M10a mDNS / DNS-SD discovery (2026-12-20)
+
+- ESPmDNS only (no new deps): `src/mdns_adv.[ch]/.cpp` starts the responder on
+  station connect and from `provision_start()` so `<hostname>.local` resolves on the
+  LAN and on the `esp-adblock-setup` soft-AP before any credentials exist. Host
+  advertises A + AAAA (IPv6 enabled; IDF mDNS predefined STA + AP netifs).
+- DNS-SD: `_http._tcp` port `8080`, instance `ESP-Adblock admin`, TXT `board=<id>`
+  and `ver=M6`. Log line: `[mdns] host=<label>.local url=http://<label>.local:8080
+  service=_http._tcp instance="ESP-Adblock admin" board=<id> ver=M6 records=A+AAAA`.
+- Pure-C `src/hostname.[ch]`: validates 1..32 chars `[A-Za-z0-9-]`, no dots, no
+  leading/trailing `-`; lowercases; NVS `cfg/hostname` via pluggable store callbacks
+  (device backend in `mdns_adv.cpp`, in-memory store in host tests). Default
+  `esp-adblock` -> `http://esp-adblock.local:8080`; invalid stored values fall back.
+- Serial verbs: `HOSTNAME_GET` -> `OK hostname=<label>`; `HOSTNAME_SET <label>` ->
+  `OK saved hostname=<label>` (lowercased), errors `ERR bad_hostname` /
+  `ERR nvs_write`; restarts mDNS live. Documented in `docs/SERIAL_PROTOCOL.md`.
+- Site: §06 cyan callout + §07 lead/curl show `http://esp-adblock.local:8080` beside
+  the IP; troubleshooting row for `.local` not resolving (multicast/VLAN/isolation,
+  setup-AP name, custom label).
+- Tests/build: `test_hostname` (validation, normalization, NVS round-trip via
+  in-memory store, save failure, verb parse), `make test` green, all six boards
+  compiled (`build_matrix.py`): C5 1,353,021 B, S3 1,185,119 B, 4 MB boards
+  1,204,640–1,325,131 B (< 1,703,936 B slot). `node --check docs/app.js` OK and
+  headless docs check 0 console errors / 0 failed requests.
+- Commit: `M10a: mDNS/DNS-SD discovery + configurable hostname (LAN + setup AP)`.
+  Hardware bench pending: resolve `esp-adblock.local` on LAN + setup AP, check
+  A/AAAA + `_http._tcp` browse (txt board/ver), HOSTNAME_SET round-trip + mDNS
+  re-init.

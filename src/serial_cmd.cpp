@@ -7,6 +7,8 @@
 #include "auto_update.h"
 #include "blocklist_store.h"
 #include "dns_server.h"
+#include "hostname.h"
+#include "mdns_adv.h"
 #include "serial_proto.h"
 #include "tcp_relay.h"
 #include "upload_token.h"
@@ -282,6 +284,29 @@ static void cmd_autoupd_set(const sp_line *l) {
     resp_ok("saved");
 }
 
+static void cmd_hostname_get(void) {
+    char host[HOSTNAME_MAX + 1];
+    hostname_store_get(host, sizeof(host));
+    const char *kv[][2] = {{"hostname", host}};
+    char out[96];
+    if (proto_format_resp(out, sizeof(out), "OK", kv, 1))
+        Serial.println(out);
+    else
+        resp_err("hostname_format");
+}
+
+static void cmd_hostname_set(const sp_line *l) {
+    if (l->argc != 1) { resp_err("need 1 arg: hostname"); return; }
+    char norm[HOSTNAME_MAX + 1];
+    int r = hostname_store_set(l->args[0], norm, sizeof(norm));
+    if (r == 0) { resp_err("bad_hostname"); return; }
+    if (r < 0) { resp_err("nvs_write"); return; }
+    mdns_adv_hostname_changed();
+    char tail[80];
+    snprintf(tail, sizeof(tail), "saved hostname=%s", norm);
+    resp_ok(tail);
+}
+
 /* Dispatch a fully parsed line. */
 static void dispatch(const sp_line *l) {
     switch (l->id) {
@@ -299,6 +324,8 @@ static void dispatch(const sp_line *l) {
     case SP_CMD_LIST_ROLLBACK: cmd_list_rollback(); break;
     case SP_CMD_AUTOUPD_GET: cmd_autoupd_get(); break;
     case SP_CMD_AUTOUPD_SET: cmd_autoupd_set(l); break;
+    case SP_CMD_HOSTNAME_GET: cmd_hostname_get(); break;
+    case SP_CMD_HOSTNAME_SET: cmd_hostname_set(l); break;
     default:
         Serial.printf("ERR unknown_cmd %s\n", l->verb[0] ? l->verb : "?");
         break;

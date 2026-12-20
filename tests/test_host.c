@@ -8,6 +8,7 @@
 #include "../src/dns_parser.h"
 #include "../src/flash_upload.h"
 #include "../src/hash.h"
+#include "../src/hostname.h"
 #include "../src/serial_proto.h"
 #include "../src/lru.h"
 #include "../src/board_config.h"
@@ -769,6 +770,91 @@ static void test_update_verbs(void) {
   CHECK(strcmp(l.args[0], "1") == 0 && strcmp(l.args[1], "8760") == 0);
 }
 
+typedef struct {
+  char value[64];
+  int present;
+  int fail_save;
+} mem_hostname_nvs;
+
+static int mem_hostname_load(char *out, size_t cap, void *ctx) {
+  mem_hostname_nvs *m = (mem_hostname_nvs *)ctx;
+  if (!m->present || !m->value[0] || strlen(m->value) >= cap) return 0;
+  strcpy(out, m->value);
+  return 1;
+}
+
+static int mem_hostname_save(const char *v, void *ctx) {
+  mem_hostname_nvs *m = (mem_hostname_nvs *)ctx;
+  if (m->fail_save) return 0;
+  snprintf(m->value, sizeof(m->value), "%s", v);
+  m->present = 1;
+  return 1;
+}
+
+static void test_hostname(void) {
+  CHECK(hostname_valid("esp-adblock") == 1);
+  CHECK(hostname_valid("My-TV") == 1);
+  CHECK(hostname_valid("a") == 1);
+  CHECK(hostname_valid("12345678901234567890123456789012") == 1); /* 32 */
+  CHECK(hostname_valid("123456789012345678901234567890123") == 0); /* 33 */
+  CHECK(hostname_valid("") == 0);
+  CHECK(hostname_valid("-abc") == 0);
+  CHECK(hostname_valid("abc-") == 0);
+  CHECK(hostname_valid("a.b") == 0);   /* no dots: .local is appended */
+  CHECK(hostname_valid("a_b") == 0);
+  CHECK(hostname_valid("a b") == 0);
+  CHECK(hostname_valid(NULL) == 0);
+
+  char norm[40];
+  CHECK(hostname_normalize("My-Host", norm, sizeof(norm)) == 7);
+  CHECK(strcmp(norm, "my-host") == 0);
+  CHECK(hostname_normalize("MyHost", norm, 4) == 0); /* cap too small */
+  CHECK(hostname_normalize("bad.name", norm, sizeof(norm)) == 0);
+
+  /* In-memory NVS stand-in exercising the hostname store abstraction. */
+  mem_hostname_nvs m;
+  memset(&m, 0, sizeof(m));
+  hostname_store st = {mem_hostname_load, mem_hostname_save, &m};
+  hostname_set_store(&st);
+
+  char out[40];
+  hostname_store_get(out, sizeof(out));
+  CHECK(strcmp(out, HOSTNAME_DEFAULT) == 0); /* absent -> default */
+
+  CHECK(hostname_store_set("My-TV_1", norm, sizeof(norm)) == 0); /* invalid */
+  CHECK(m.present == 0);
+  CHECK(hostname_store_set("My-TV", norm, sizeof(norm)) == 1);
+  CHECK(strcmp(norm, "my-tv") == 0);
+  CHECK(m.present == 1 && strcmp(m.value, "my-tv") == 0);
+  hostname_store_get(out, sizeof(out));
+  CHECK(strcmp(out, "my-tv") == 0); /* NVS round-trip */
+
+  /* Stored invalid value falls back to default. */
+  strcpy(m.value, "bad.label");
+  hostname_store_get(out, sizeof(out));
+  CHECK(strcmp(out, HOSTNAME_DEFAULT) == 0);
+
+  /* Save failure surfaces -1 and leaves previous value intact. */
+  CHECK(hostname_store_set("good-one", norm, sizeof(norm)) == 1);
+  m.fail_save = 1;
+  CHECK(hostname_store_set("other-one", norm, sizeof(norm)) == -1);
+  CHECK(strcmp(m.value, "good-one") == 0);
+
+  /* No store installed -> persistence failure. */
+  hostname_set_store(NULL);
+  CHECK(hostname_store_set("valid-label", norm, sizeof(norm)) == -1);
+  hostname_store_get(out, sizeof(out));
+  CHECK(strcmp(out, HOSTNAME_DEFAULT) == 0);
+
+  /* Serial verbs parse + dispatch ids. */
+  sp_line l;
+  CHECK(proto_parse("HOSTNAME_GET", strlen("HOSTNAME_GET"), &l) == SP_OK);
+  CHECK(l.id == SP_CMD_HOSTNAME_GET && l.argc == 0);
+  CHECK(proto_parse("HOSTNAME_SET mybox", strlen("HOSTNAME_SET mybox"), &l) == SP_OK);
+  CHECK(l.id == SP_CMD_HOSTNAME_SET && l.argc == 1);
+  CHECK(strcmp(l.args[0], "mybox") == 0);
+}
+
 static void test_lru(void) {
   lru_entry e[4];
   memset(e, 0, sizeof(e));
@@ -881,6 +967,8 @@ int main(void) {
   test_update_selftest();
   printf("== test_update_verbs ==\n");
   test_update_verbs();
+  printf("== test_hostname ==\n");
+  test_hostname();
   printf("== test_lru ==\n");
   test_lru();
   printf("== test_board_config ==\n");

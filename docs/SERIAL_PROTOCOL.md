@@ -64,6 +64,8 @@ beginning with `OK `, `ERR `, or `EVENT `.
 | `LIST_ROLLBACK` | `OK started` | Async. Restores the published `blocklist.prev.bin` named by the manifest (`rollback_ok`, or `already_prev`). |
 | `AUTOUPD_GET` | `OK enabled=<0\|1> interval_h=<n> busy=<0\|1>` | Current auto-update config and whether an async task is running. |
 | `AUTOUPD_SET <enabled> <interval_h>` | `OK saved` | Sets `cfg/autoupd_enabled` (0/1) and `cfg/au_interval_h` (1–8760 hours). Does not interrupt an in-flight update. |
+| `HOSTNAME_GET` | `OK hostname=<label>` | Current mDNS label (default `esp-adblock`, advertised as `esp-adblock.local`). |
+| `HOSTNAME_SET <label>` | `OK saved hostname=<label>` | Validates 1–32 chars from `[A-Za-z0-9-]`, no dots, no leading/trailing `-`; lowercases, stores NVS `cfg/hostname`, and restarts mDNS on station + setup AP immediately. |
 
 `UPDATE_CHECK`, `UPDATE_NOW`, and `LIST_ROLLBACK` are **asynchronous**: the
 `OK started` line only acknowledges queueing. Wait for the matching
@@ -104,6 +106,7 @@ check ~30 s after boot); the manual commands above still run when it is 0.
 | `ERR bad_enabled` | `AUTOUPD_SET` first arg must be `0` or `1`. |
 | `ERR bad_interval` | `AUTOUPD_SET` second arg must be unsigned decimal digits. |
 | `ERR interval_range` | Interval must be 1–8760 hours. |
+| `ERR bad_hostname` | `HOSTNAME_SET` label must be 1–32 chars `[A-Za-z0-9-]`, no dots, no leading/trailing `-`. |
 
 IPv4 fields are validated as strict dotted-quads (`a.b.c.d`, each `0–255`,
 ≤3 digits, no leading sign). `256.1.1.1`, `1.2.3`, `1.2.3.4.5` are rejected.

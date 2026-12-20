@@ -732,6 +732,13 @@
             </div>
           </div>
 
+          <div class="callout callout-cyan">
+            <svg class="ico" aria-hidden="true"><use href="#i-info"/></svg>
+            <div>
+              <strong>Reach it by name (mDNS):</strong> the board advertises <code>http://esp-adblock.local:8080</code> (A + AAAA) beside its IP — same admin server, with DNS-SD <code>_http._tcp</code> port <code>8080</code>, instance <code>ESP-Adblock admin</code>, and TXT <code>board=&lt;id&gt;</code> <code>ver=M6</code>. During provisioning the setup AP advertises the same name on <code>http://esp-adblock.local</code> (portal on :80, IP <code>192.168.4.1</code>). Rename via <code>HOSTNAME_SET &lt;label&gt;</code> (stored in NVS <code>cfg/hostname</code>).
+            </div>
+          </div>
+
           <h3>Ads still showing?</h3>
           <div class="grid-2">
             <article class="card bypass-card">
@@ -760,7 +767,7 @@
         <section class="sec reveal" id="stats-updates" style="--acc:var(--a)">
           <p class="eyebrow mono">// 07 · STATS &amp; UPDATES</p>
           <h2>Scriptable stats and live list swaps</h2>
-          <p class="lead">Pull live telemetry as JSON or push a freshly compiled blocklist straight over HTTP without reflashing firmware.</p>
+          <p class="lead">Pull live telemetry as JSON or push a freshly compiled blocklist straight over HTTP without reflashing firmware. The admin server answers on the board's IP and, beside it, at <code>http://esp-adblock.local:8080</code> (mDNS, A + AAAA; change the label with <code>HOSTNAME_SET</code>).</p>
 
           <div class="code-card">
             <div class="code-head mono">
@@ -771,6 +778,7 @@
               </button>
             </div>
             <pre><code>curl -s http://192.168.1.53:8080/stats
+# or by name: curl -s http://esp-adblock.local:8080/stats
 {
   "queries": 4218,
   "blocked": 1194,
@@ -1053,6 +1061,10 @@ curl -X POST --data-binary @data/blocklist-standard.bin \
             <details class="acc-item">
               <summary><span>Ads still show up on one device</span></summary>
               <p>Walk through the four bypass paths in section 06: browser DoH, Android Private DNS, router-advertised IPv6 DNS, and hardcoded <code>8.8.8.8</code>.</p>
+            </details>
+            <details class="acc-item">
+              <summary><span><code>http://esp-adblock.local:8080</code> does not resolve</span></summary>
+              <p>mDNS needs the client on the same L2 segment with multicast (224.0.0.251 / ff02::fb) allowed — guest Wi-Fi, VLANs, or AP client isolation break it. Use the board's IP beside the URL (e.g. <code>http://192.168.1.53:8080</code>) instead. While joined to the <code>esp-adblock-setup</code> AP, <code>http://esp-adblock.local</code> (or <code>192.168.4.1</code>) serves the setup portal. A custom label set with <code>HOSTNAME_SET &lt;label&gt;</code> changes the name to <code>&lt;label&gt;.local</code>; some clients need Bonjour/mDNS enabled.</p>
             </details>
             <details class="acc-item">
               <summary><span>Console prints <code>ERR unknown_cmd</code></span></summary>
